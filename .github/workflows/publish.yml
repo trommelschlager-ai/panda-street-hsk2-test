@@ -38,7 +38,7 @@ jobs:
           sha=$(git -C source rev-parse HEAD)
           published=$(curl -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" ]]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -94,7 +94,11 @@ jobs:
   browser:
     timeout-minutes: 15
     needs: [package, deploy]
-    runs-on: ubuntu-latest
+    if: >-
+      always() && needs.package.result == 'success' &&
+      (needs.deploy.result == 'success' ||
+      (needs.deploy.result == 'skipped' && github.event_name != 'schedule'))
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
