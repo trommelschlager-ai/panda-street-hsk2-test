@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: 2ab7fd2257e1a1269bd4925ec89442ee650b996a
+  CALL_REVISION: e4d5d17b5f23e05cfb3e67b3d536b960fb6996ac
 
 jobs:
   package:
@@ -102,10 +102,13 @@ jobs:
           done
           test "$(curl -fsS "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION")" = "$EXPECTED_REVISION"
           test "$(curl -fsS "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION")" = "$CALL_REVISION"
-          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261203/locked-incoming.webp" -o locked-incoming.webp
-          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261203/locked-active.jpg" -o locked-active.jpg
-          echo '72a147108f833261ff1125c68fa8f459ca208891411ff4346b77406596aa7940  locked-incoming.webp' | sha256sum --check
-          echo 'db56db1989bbfd307f8d992f521f24ec545ea96596ba1f825b06d76b1bd67c99  locked-active.jpg' | sha256sum --check
+          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
+          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
+          echo '9e0220631cddba7239e8155973cf7d153eceef05d99d6c59d20737f155db7a25  locked-incoming.webp' | sha256sum --check
+          echo '279a155329a195bcabaf8c461252b4cd045ddaf4a07eb3781476c805f708ea29  locked-active.webp' | sha256sum --check
+          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/dynamic-sprites.webp" -o dynamic-sprites.webp
+          echo '602ffe10e1964e9d0c5b67016ae22829471fe1272e2c2afdad979df4a4727d06  dynamic-sprites.webp' | sha256sum --check
+          curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'panda-ai-call-pilot-v1.mjs?v=9'
           curl -fsS "$TEST_ORIGIN/panda-street-hsk2-pilot.html" -o lesson.html
           grep -q 'panda-street-hsk2-lesson1-flow.mjs' lesson.html
           curl -fsS "$TEST_ORIGIN/docs/design-lock/references/hsk2-v1-part-01/00-cover.png" -o cover.png
