@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: 8f0f3d8189d18f8e7ca9ab11ad86093fb906fdbc
+  CALL_REVISION: 2ab7fd2257e1a1269bd4925ec89442ee650b996a
 
 jobs:
   package:
@@ -95,12 +95,17 @@ jobs:
         shell: bash
         run: |
           for attempt in {1..15}; do
-            if [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION" || true)" == "$EXPECTED_REVISION" ]]; then
+            if [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION" || true)" == "$EXPECTED_REVISION" && "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION" || true)" == "$CALL_REVISION" ]]; then
               break
             fi
             sleep 4
           done
           test "$(curl -fsS "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION")" = "$EXPECTED_REVISION"
+          test "$(curl -fsS "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION")" = "$CALL_REVISION"
+          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261203/locked-incoming.webp" -o locked-incoming.webp
+          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261203/locked-active.jpg" -o locked-active.jpg
+          echo '72a147108f833261ff1125c68fa8f459ca208891411ff4346b77406596aa7940  locked-incoming.webp' | sha256sum --check
+          echo 'db56db1989bbfd307f8d992f521f24ec545ea96596ba1f825b06d76b1bd67c99  locked-active.jpg' | sha256sum --check
           curl -fsS "$TEST_ORIGIN/panda-street-hsk2-pilot.html" -o lesson.html
           grep -q 'panda-street-hsk2-lesson1-flow.mjs' lesson.html
           curl -fsS "$TEST_ORIGIN/docs/design-lock/references/hsk2-v1-part-01/00-cover.png" -o cover.png
