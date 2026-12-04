@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: fc782715c7cfb45161a9809c15f5fdb83de38b62
+  CALL_REVISION: 2b354cb529bbfd0a0fda26e1ddc3b6e23064a550
 
 jobs:
   package:
@@ -109,8 +109,8 @@ jobs:
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/dynamic-sprites.webp" -o dynamic-sprites.webp
           echo '602ffe10e1964e9d0c5b67016ae22829471fe1272e2c2afdad979df4a4727d06  dynamic-sprites.webp' | sha256sum --check
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html?rev=$CALL_REVISION" -o /tmp/call-pilot.html
-          grep -q 'panda-ai-call-pilot-v1.mjs?v=14' /tmp/call-pilot.html
-          grep -q 'rev=20261204-hints-student-tone2' /tmp/call-pilot.html
+          grep -q 'panda-ai-call-pilot-v1.mjs?v=15' /tmp/call-pilot.html
+          grep -q 'rev=20261204-hints-student-tone3' /tmp/call-pilot.html
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-worker-v1.mjs" -o /tmp/tone-worker.mjs
           grep -q 'analyzePrompt' /tmp/tone-worker.mjs
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/lesson1-xiaoxiao-v260/woshixuesheng.mp3" -o /tmp/student-hint.mp3
