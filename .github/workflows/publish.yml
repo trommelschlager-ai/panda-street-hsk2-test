@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: eee4b72875b9d6d68f667766ad0c4272a6cb75f1
+  CALL_REVISION: 2a451522b5cb65199fe8254aa842adcfa0b9de55
 
 jobs:
   package:
@@ -108,7 +108,7 @@ jobs:
           echo '279a155329a195bcabaf8c461252b4cd045ddaf4a07eb3781476c805f708ea29  locked-active.webp' | sha256sum --check
           curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/dynamic-sprites.webp" -o dynamic-sprites.webp
           echo '602ffe10e1964e9d0c5b67016ae22829471fe1272e2c2afdad979df4a4727d06  dynamic-sprites.webp' | sha256sum --check
-          curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'panda-ai-call-pilot-v1.mjs?v=11'
+          curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'panda-ai-call-pilot-v1.mjs?v=12'
           curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'rev=20261204-hints-student'
           curl -fsS "$TEST_ORIGIN/call-preview/assets/lesson1-xiaoxiao-v260/woshixuesheng.mp3" -o /tmp/student-hint.mp3
           echo '7514ec17a051415644b73b65d12011905ebfcb1fa3ce7f5c66af12196203c1ee  /tmp/student-hint.mp3' | sha256sum -c -
