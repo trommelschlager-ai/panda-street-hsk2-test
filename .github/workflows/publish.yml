@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: trommelschlager-ai/chinese-coach-pwa
-          ref: 405405fa36a2d6781ac5c900b13ce4f1ba3afa7e
+          ref: a7612e74d09cfc634fcbb9435822cea436ec3892
           path: source
           persist-credentials: false
       - uses: actions/checkout@v4
