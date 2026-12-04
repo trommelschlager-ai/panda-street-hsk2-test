@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: f13c1b89540a3f2326fdea7c787bf0cac697bbdd
+  CALL_REVISION: fad1decffab531df040f6241a0bc1499eb1339ff
 
 jobs:
   package:
@@ -46,7 +46,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v18.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v19.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for attempt in {1..30}; do
-            run=$(curl -fsS --retry 2 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47342444235)
+            run=$(curl -fsS --retry 2 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47346773924)
             test "$(jq -r .head_sha <<< "$run")" = "$CALL_REVISION"
             if [[ "$(jq -r .status <<< "$run")" == completed ]]; then
               test "$(jq -r .conclusion <<< "$run")" = success
@@ -76,7 +76,7 @@ jobs:
             fi
             sleep 10
           done
-          echo "Exact V18 QA not yet complete; do not deploy."
+          echo "Exact V19 QA not yet complete; do not deploy."
           exit 1
       - name: Package the existing lesson
         if: steps.revision.outputs.changed == 'true'
@@ -137,10 +137,11 @@ jobs:
           (root/'panda-tone-hsk1-v15.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone15'))
           (root/'panda-tone-hsk1-v16.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone16'))
           (root/'panda-tone-hsk1-v17.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone17'))
-          (root/'panda-tone-hsk1-v18.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone18').replace('rev=20261204-hints-student-tone18','rev=20261204-hints-student-tone18-fresh18'))
+          (root/'panda-tone-hsk1-v18.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone18'))
+          (root/'panda-tone-hsk1-v19.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone19').replace('rev=20261204-hints-student-tone19','rev=20261204-hints-student-tone19-fresh19'))
           PY
           cat > site/call-preview/index.html <<'EOF'
-          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v18.html">Panda Tone AI V18 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
+          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v19.html">Panda Tone AI V19 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
           EOF
           touch site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
@@ -186,19 +187,21 @@ jobs:
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-tone-approved-art-20261204/tone-approved-sprites.webp" -o tone-approved-sprites.webp
           echo 'f388bb1cbe37b5547f01192372c8a0ba73b2ea0741660adff4544e158cb9cc94  tone-approved-sprites.webp' | sha256sum --check
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html?rev=$CALL_REVISION" -o /tmp/call-pilot.html
-          grep -q 'panda-ai-call-pilot-v1.mjs?v=28' /tmp/call-pilot.html
-          grep -q 'rev=20261204-hints-student-tone18' /tmp/call-pilot.html
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v18.html" -o /tmp/tone-v18.html
-          grep -q 'localasr=1' /tmp/tone-v18.html
-          grep -q 'tone18-fresh18' /tmp/tone-v18.html
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-capture-v1.mjs?v=18" -o /tmp/tone-capture.mjs
+          grep -q 'panda-ai-call-pilot-v1.mjs?v=29' /tmp/call-pilot.html
+          grep -q 'rev=20261204-hints-student-tone19' /tmp/call-pilot.html
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v19.html" -o /tmp/tone-v19.html
+          grep -q 'localasr=1' /tmp/tone-v19.html
+          grep -q 'tone19-fresh19' /tmp/tone-v19.html
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-capture-v1.mjs?v=19" -o /tmp/tone-capture.mjs
           grep -q "phase:'prepare'" /tmp/tone-capture.mjs
           grep -q "phase:'align'" /tmp/tone-capture.mjs
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-pilot-v1.mjs?v=28" -o /tmp/tone-ui.mjs
-          grep -q 'V18 · запись' /tmp/tone-ui.mjs
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-tone-local-asr-v1.mjs?v=18" -o /tmp/tone-asr.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-pilot-v1.mjs?v=29" -o /tmp/tone-ui.mjs
+          grep -q 'V19 · запись' /tmp/tone-ui.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-tone-local-asr-v1.mjs?v=19" -o /tmp/tone-asr.mjs
           grep -q 'needsContextRetry' /tmp/tone-asr.mjs
           grep -q 'createLocalChineseStream' /tmp/tone-asr.mjs
+          grep -q 'decodeChinese(pcm,sampleRate,null,10000)' /tmp/tone-asr.mjs
+          grep -q 'asrError' /tmp/tone-capture.mjs
           grep -q 'createScriptProcessor' /tmp/tone-capture.mjs
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-targets-v1.mjs?v=17" -o /tmp/tone-targets.mjs
           grep -q '我很好谢谢' /tmp/tone-targets.mjs
@@ -260,7 +263,7 @@ jobs:
           with sync_playwright() as p:
               browser=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'])
               page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
-              page.goto(os.environ['TEST_ORIGIN']+'/call-preview/panda-tone-hsk1-v18.html',wait_until='domcontentloaded')
+              page.goto(os.environ['TEST_ORIGIN']+'/call-preview/panda-tone-hsk1-v19.html',wait_until='domcontentloaded')
               page.locator('.pgc-answer:enabled').click(timeout=30000)
               panel=page.locator('.pgc-tone-summary')
               panel.wait_for(state='visible',timeout=30000)
@@ -268,7 +271,7 @@ jobs:
               assert 'ожидаю' in panel.inner_text(), panel.inner_text()
               box=panel.bounding_box()
               assert box and box['y']+box['height']<=853, box
-              page.screenshot(path='street-hsk2-browser-report/tone-live-v18.png')
+              page.screenshot(path='street-hsk2-browser-report/tone-live-v19.png')
               print('Published tone panel:',panel.inner_text())
               browser.close()
           PY
