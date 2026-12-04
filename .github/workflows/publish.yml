@@ -46,7 +46,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v6.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v6.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -58,6 +58,11 @@ jobs:
           mkdir -p site
           git -C source archive HEAD panda-street-hsk2-pilot.html assets docs/design-lock/references docs/design-lock/lesson1-purple \
             docs/street-hsk2-audio-review/lesson1-20261201/clips | tar -xf - -C site
+          revision=$(git -C source rev-parse --short=12 HEAD)
+          sed -i "s|panda-street-hsk2-lesson1-flow.mjs\"|panda-street-hsk2-lesson1-flow.mjs?rev=$revision\"|" site/panda-street-hsk2-pilot.html
+          sed -i "s|panda-street-hsk2-course-flow.mjs'|panda-street-hsk2-course-flow.mjs?rev=$revision'|" site/assets/panda-street-hsk2-lesson1-flow.mjs
+          sed -i "s|panda-street-hsk2-purple-words.mjs'|panda-street-hsk2-purple-words.mjs?rev=$revision'|" site/assets/panda-street-hsk2-course-flow.mjs
+          cp site/panda-street-hsk2-pilot.html "site/lesson1-${revision}.html"
           cp site/panda-street-hsk2-pilot.html site/index.html
           cp site/panda-street-hsk2-pilot.html site/lesson1-purple-final.html
           git -C source rev-parse HEAD > site/published-revision.txt
