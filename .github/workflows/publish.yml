@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: trommelschlager-ai/chinese-coach-pwa
-          ref: refs/heads/feature/street-hsk2-coffee-pilot-20261130
+          ref: e7df03666efe87f6286886f46baf9e2a58d82153
           path: source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -56,9 +56,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p site
-          git -C source archive HEAD panda-street-hsk2-pilot.html assets docs/design-lock/references \
+          git -C source archive HEAD panda-street-hsk2-pilot.html assets docs/design-lock/references docs/design-lock/lesson1-purple \
             docs/street-hsk2-audio-review/lesson1-20261201/clips | tar -xf - -C site
           cp site/panda-street-hsk2-pilot.html site/index.html
+          cp site/panda-street-hsk2-pilot.html site/lesson1-purple-final.html
           git -C source rev-parse HEAD > site/published-revision.txt
           mkdir -p site/call-preview
           # Keep the existing Street test at the root; deploy verified calls in isolation.
@@ -133,7 +134,7 @@ jobs:
           done
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/panda-street-hsk2-pilot.html" -o lesson.html
           grep -q 'panda-street-hsk2-lesson1-flow.mjs' lesson.html
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/docs/design-lock/references/hsk2-v1-part-01/00-cover.png" -o cover.png
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/docs/design-lock/lesson1-purple/screens/00-cover.png" -o cover.png
           file --mime-type cover.png | grep -q 'image/png'
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/assets/panda-street-hsk2-audio/L01-037.mp3" -o greeting.mp3
           echo 'dcfc36f8c64808eb8b688d997258d6a3a5f657069d9074fa28c9722598b5f32e  greeting.mp3' | sha256sum --check
@@ -156,13 +157,13 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          python -m pip install playwright==1.51.0
+          python -m pip install playwright==1.51.0 pillow
           python -m playwright install --with-deps chromium
       - name: Run existing lesson checks against GitHub Pages
         env:
           HSK2_REPORT_DIR: street-hsk2-browser-report
-          HSK2_TEST_URL: ${{ env.TEST_ORIGIN }}/panda-street-hsk2-pilot.html
-        run: GITHUB_SHA="${{ needs.package.outputs.revision }}" python scripts/verify_street_hsk2_browser.py
+          HSK2_TEST_URL: ${{ env.TEST_ORIGIN }}/lesson1-purple-final.html
+        run: GITHUB_SHA="${{ needs.package.outputs.revision }}" python scripts/verify_street_hsk2_purple_browser.py
       - name: Verify the actual published tone entry on a fresh mobile browser
         run: |
           mkdir -p street-hsk2-browser-report
