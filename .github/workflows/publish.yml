@@ -46,7 +46,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v22.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v22.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -141,6 +141,10 @@ jobs:
           (root/'panda-tone-hsk1-v19.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone19'))
           (root/'panda-tone-hsk1-v20.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone20'))
           (root/'panda-tone-hsk1-v22.html').write_text(html.replace('&tone=1&rev=tone8','&tone=1&localasr=1&rev=tone22').replace('rev=20261204-hints-student-tone22','rev=20261204-hints-student-tone22-fresh22'))
+          entry=(root/'panda-tone-hsk1-v22.html').read_text()
+          assert all(x in entry for x in ('localasr=1','tone22-fresh22','panda-ai-call-pilot-v1.mjs?v=32')), 'V22 entry packaging mismatch'
+          assert 'partialVoicedEvidence' in (root/'assets/panda-ai-call-tone-worker-v1.mjs').read_text()
+          assert 'partial-voiced-fragment' in (root/'assets/panda-ai-call-pilot-v1.mjs').read_text()
           PY
           cat > site/call-preview/index.html <<'EOF'
           <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v22.html">Panda Tone AI V22 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
@@ -188,19 +192,20 @@ jobs:
           echo 'ae2aabace2b10695a6f07387901b19581f183cc112fbcc1673e10111daf77fec  tone-approved-active.webp' | sha256sum --check
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-tone-approved-art-20261204/tone-approved-sprites.webp" -o tone-approved-sprites.webp
           echo 'f388bb1cbe37b5547f01192372c8a0ba73b2ea0741660adff4544e158cb9cc94  tone-approved-sprites.webp' | sha256sum --check
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html?rev=$CALL_REVISION" -o /tmp/call-pilot.html
+          set -x
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html?rev=$CALL_REVISION&run=$GITHUB_RUN_ID" -o /tmp/call-pilot.html
           grep -q 'panda-ai-call-pilot-v1.mjs?v=32' /tmp/call-pilot.html
           grep -q 'rev=20261204-hints-student-tone22' /tmp/call-pilot.html
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v22.html" -o /tmp/tone-v22.html
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v22.html?rev=$CALL_REVISION&run=$GITHUB_RUN_ID" -o /tmp/tone-v22.html
           grep -q 'localasr=1' /tmp/tone-v22.html
           grep -q 'tone22-fresh22' /tmp/tone-v22.html
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-capture-v1.mjs?v=22" -o /tmp/tone-capture.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-capture-v1.mjs?v=22&rev=$CALL_REVISION" -o /tmp/tone-capture.mjs
           grep -q "phase:'prepare'" /tmp/tone-capture.mjs
           grep -q "phase:'align'" /tmp/tone-capture.mjs
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-pilot-v1.mjs?v=32" -o /tmp/tone-ui.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-pilot-v1.mjs?v=32&rev=$CALL_REVISION" -o /tmp/tone-ui.mjs
           grep -q 'V22 · запись' /tmp/tone-ui.mjs
           grep -q 'partial-voiced-fragment' /tmp/tone-ui.mjs
-          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-worker-v1.mjs?v=22" -o /tmp/tone-worker-v22.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-worker-v1.mjs?v=22&rev=$CALL_REVISION" -o /tmp/tone-worker-v22.mjs
           grep -q 'partialVoicedEvidence' /tmp/tone-worker-v22.mjs
           grep -q 'Нет данных' /tmp/tone-ui.mjs
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-reference-v2.css?v=20" -o /tmp/tone-layout.css
