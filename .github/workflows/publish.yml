@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: e4d5d17b5f23e05cfb3e67b3d536b960fb6996ac
+  CALL_REVISION: eb4aaf246a6933718afc34bd07bfe09a7cf1965c
 
 jobs:
   package:
@@ -109,6 +109,11 @@ jobs:
           curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/dynamic-sprites.webp" -o dynamic-sprites.webp
           echo '602ffe10e1964e9d0c5b67016ae22829471fe1272e2c2afdad979df4a4727d06  dynamic-sprites.webp' | sha256sum --check
           curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'panda-ai-call-pilot-v1.mjs?v=9'
+          curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'rev=20261204-hints'
+          for n in $(seq -w 001 037); do
+            curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-hint-voice-20261204/CH-$n.mp3" -o "CH-$n.mp3"
+            test "$(wc -c < "CH-$n.mp3")" -gt 1000
+          done
           curl -fsS "$TEST_ORIGIN/panda-street-hsk2-pilot.html" -o lesson.html
           grep -q 'panda-street-hsk2-lesson1-flow.mjs' lesson.html
           curl -fsS "$TEST_ORIGIN/docs/design-lock/references/hsk2-v1-part-01/00-cover.png" -o cover.png
