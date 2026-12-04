@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: trommelschlager-ai/chinese-coach-pwa
-          ref: 023b3c06dfd33e798c7ece344ef76ae09d09bf1e
+          ref: 3943c3b9ef7f9140b72bdfa79219ea9de88261a7
           path: source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -59,12 +59,28 @@ jobs:
           git -C source archive HEAD panda-street-hsk2-pilot.html assets docs/design-lock/references docs/design-lock/lesson1-purple \
             docs/street-hsk2-audio-review/lesson1-20261201/clips | tar -xf - -C site
           revision=$(git -C source rev-parse --short=12 HEAD)
-          for module in lesson1-flow course-flow purple-words; do
-            cp "site/assets/panda-street-hsk2-$module.mjs" "site/assets/panda-street-hsk2-$module-$revision.mjs"
-          done
-          sed "s|panda-street-hsk2-lesson1-flow.mjs|panda-street-hsk2-lesson1-flow-$revision.mjs|" site/panda-street-hsk2-pilot.html > "site/lesson1-${revision}.html"
-          sed -i "s|panda-street-hsk2-course-flow.mjs|panda-street-hsk2-course-flow-$revision.mjs|" "site/assets/panda-street-hsk2-lesson1-flow-$revision.mjs"
-          sed -i "s|panda-street-hsk2-purple-words.mjs|panda-street-hsk2-purple-words-$revision.mjs|" "site/assets/panda-street-hsk2-course-flow-$revision.mjs"
+          python3 - "$revision" <<'PY'
+          from pathlib import Path
+          import sys
+          revision = sys.argv[1]
+          site = Path('site')
+          assets = site / 'assets'
+          modules = ['lesson1-flow', 'course-flow', 'purple-words', 'purple-art',
+                     'purple-pages', 'approved-listening-v1', 'approved-tones-v1',
+                     'draft-builder-v1', 'purple-refined/words-3d-icons']
+          styles = ['purple-pages', 'purple-call']
+          paths = [assets / ('panda-street-hsk2-' + name + '.mjs') for name in modules]
+          paths += [assets / ('panda-street-hsk2-' + name + '.css') for name in styles]
+          names = {path.name: path.stem + '-' + revision + path.suffix for path in paths}
+          def version_references(contents):
+              for original, versioned in names.items():
+                  contents = contents.replace(original, versioned)
+              return contents
+          for path in paths:
+              path.with_name(names[path.name]).write_text(version_references(path.read_text()))
+          html = (site / 'panda-street-hsk2-pilot.html').read_text()
+          (site / ('lesson1-' + revision + '.html')).write_text(version_references(html))
+          PY
           cp site/panda-street-hsk2-pilot.html site/index.html
           cp site/panda-street-hsk2-pilot.html site/lesson1-purple-final.html
           git -C source rev-parse HEAD > site/published-revision.txt
