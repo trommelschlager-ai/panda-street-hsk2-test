@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: trommelschlager-ai/chinese-coach-pwa
-          ref: 53ad1a59c47842fbb6d1ad8163738ae31b779f0d
+          ref: 2f9325453c221c0e08d9c951a24429a7d292528d
           path: source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -51,6 +51,16 @@ jobs:
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Require successful browser QA for exact Street lesson revision
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(curl -fsS --retry 3 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47347169504)
+          test "$(jq -r .head_sha <<< "$run")" = "$(git -C source rev-parse HEAD)"
+          test "$(jq -r .status <<< "$run")" = completed
+          test "$(jq -r .conclusion <<< "$run")" = success
       - name: Require successful browser QA for exact call revision
         if: steps.revision.outputs.changed == 'true'
         shell: bash
