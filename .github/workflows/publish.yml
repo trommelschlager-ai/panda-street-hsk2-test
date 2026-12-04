@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: 2a451522b5cb65199fe8254aa842adcfa0b9de55
+  CALL_REVISION: fc782715c7cfb45161a9809c15f5fdb83de38b62
 
 jobs:
   package:
@@ -43,9 +43,9 @@ jobs:
         shell: bash
         run: |
           sha=$(git -C source rev-parse HEAD)
-          published=$(curl -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
+          published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          call_published=$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
+          call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
@@ -67,7 +67,7 @@ jobs:
           git -C call-source rev-parse HEAD > site/call-preview/published-revision.txt
           test "$(cat site/call-preview/published-revision.txt)" = "$CALL_REVISION"
           cat > site/call-preview/index.html <<'EOF'
-          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
+          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first&amp;tone=1">Panda Tone AI · эксперимент HSK1</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
           EOF
           touch site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
@@ -95,32 +95,35 @@ jobs:
         shell: bash
         run: |
           for attempt in {1..15}; do
-            if [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION" || true)" == "$EXPECTED_REVISION" && "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION" || true)" == "$CALL_REVISION" ]]; then
+            if [[ "$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION" || true)" == "$EXPECTED_REVISION" && "$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION" || true)" == "$CALL_REVISION" ]]; then
               break
             fi
             sleep 4
           done
-          test "$(curl -fsS "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION")" = "$EXPECTED_REVISION"
-          test "$(curl -fsS "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION")" = "$CALL_REVISION"
-          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
-          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
+          test "$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/published-revision.txt?rev=$EXPECTED_REVISION")" = "$EXPECTED_REVISION"
+          test "$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/published-revision.txt?rev=$CALL_REVISION")" = "$CALL_REVISION"
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
           echo '9e0220631cddba7239e8155973cf7d153eceef05d99d6c59d20737f155db7a25  locked-incoming.webp' | sha256sum --check
           echo '279a155329a195bcabaf8c461252b4cd045ddaf4a07eb3781476c805f708ea29  locked-active.webp' | sha256sum --check
-          curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/dynamic-sprites.webp" -o dynamic-sprites.webp
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/dynamic-sprites.webp" -o dynamic-sprites.webp
           echo '602ffe10e1964e9d0c5b67016ae22829471fe1272e2c2afdad979df4a4727d06  dynamic-sprites.webp' | sha256sum --check
-          curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'panda-ai-call-pilot-v1.mjs?v=12'
-          curl -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html" | grep -q 'rev=20261204-hints-student'
-          curl -fsS "$TEST_ORIGIN/call-preview/assets/lesson1-xiaoxiao-v260/woshixuesheng.mp3" -o /tmp/student-hint.mp3
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-voice-pilot.html?rev=$CALL_REVISION" -o /tmp/call-pilot.html
+          grep -q 'panda-ai-call-pilot-v1.mjs?v=14' /tmp/call-pilot.html
+          grep -q 'rev=20261204-hints-student-tone2' /tmp/call-pilot.html
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-worker-v1.mjs" -o /tmp/tone-worker.mjs
+          grep -q 'analyzePrompt' /tmp/tone-worker.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/lesson1-xiaoxiao-v260/woshixuesheng.mp3" -o /tmp/student-hint.mp3
           echo '7514ec17a051415644b73b65d12011905ebfcb1fa3ce7f5c66af12196203c1ee  /tmp/student-hint.mp3' | sha256sum -c -
           for n in $(seq -w 001 037); do
-            curl -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-hint-voice-20261204/CH-$n.mp3" -o "CH-$n.mp3"
+            curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-hint-voice-20261204/CH-$n.mp3" -o "CH-$n.mp3"
             test "$(wc -c < "CH-$n.mp3")" -gt 1000
           done
-          curl -fsS "$TEST_ORIGIN/panda-street-hsk2-pilot.html" -o lesson.html
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/panda-street-hsk2-pilot.html" -o lesson.html
           grep -q 'panda-street-hsk2-lesson1-flow.mjs' lesson.html
-          curl -fsS "$TEST_ORIGIN/docs/design-lock/references/hsk2-v1-part-01/00-cover.png" -o cover.png
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/docs/design-lock/references/hsk2-v1-part-01/00-cover.png" -o cover.png
           file --mime-type cover.png | grep -q 'image/png'
-          curl -fsS "$TEST_ORIGIN/assets/panda-street-hsk2-audio/L01-037.mp3" -o greeting.mp3
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/assets/panda-street-hsk2-audio/L01-037.mp3" -o greeting.mp3
           echo 'dcfc36f8c64808eb8b688d997258d6a3a5f657069d9074fa28c9722598b5f32e  greeting.mp3' | sha256sum --check
 
   browser:
