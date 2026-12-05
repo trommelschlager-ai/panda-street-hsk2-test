@@ -17,6 +17,7 @@ concurrency:
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
   CALL_REVISION: 849e4fe7383614e7d6482635c3d33f172c9bdc38
+  SHERPA_REVISION: fe39f19ebe88147c1ea8e430744ca85ef9d4f926
 
 jobs:
   package:
@@ -46,7 +47,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v33.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -78,6 +79,21 @@ jobs:
           done
           echo "Exact V33 QA not yet complete; do not deploy."
           exit 1
+      - name: Require exact successful Sherpa benchmark and retrieve tested runtime
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api=https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$api/actions/runs/47534012130")
+          test "$(jq -r .head_sha <<< "$run")" = "$SHERPA_REVISION"
+          test "$(jq -r .conclusion <<< "$run")" = success
+          mkdir -p /tmp/sherpa-v34-runtime
+          curl -fL --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" "$api/actions/artifacts/15938477505/zip" -o /tmp/sherpa-v34-runtime.zip
+          echo '55113c9bf7027c769e35456424e76a6bb99d3fe7f79c8949b648399226b11604  /tmp/sherpa-v34-runtime.zip' | sha256sum -c -
+          unzip -q /tmp/sherpa-v34-runtime.zip -d /tmp/sherpa-v34-runtime
       - name: Package the existing lesson
         if: steps.revision.outputs.changed == 'true'
         shell: bash
@@ -245,15 +261,41 @@ jobs:
           v33=v32.replace('rev=tone32','rev=tone33').replace('panda-hsk2-preview-core-v31.mjs?v=31','panda-hsk2-preview-core-v33.mjs?v=33').replace('panda-ai-call-pilot-v1-v32.mjs?v=32','panda-ai-call-pilot-v1-v33.mjs?v=33')
           assert 'panda-hsk2-preview-core-v33.mjs?v=33' in v33 and 'panda-ai-call-pilot-v1-v33.mjs?v=33' in v33
           (root/'panda-tone-hsk1-v33.html').write_text(v33)
+          ui34=ui33.replace('V33 · запись','V34 · Sherpa · запись').replace('Panda Tone V33 ·','Panda Tone V34 · Sherpa ·').replace('panda-tone-v33-last-reports','panda-tone-v34-last-reports')
+          (assets/'panda-ai-call-pilot-v1-v34.mjs').write_text(ui34)
+          v34=v33.replace('rev=tone33','asr=sherpa34&rev=tone34').replace('panda-hsk2-preview-core-v33.mjs?v=33','panda-hsk2-preview-core-v34.mjs?v=34').replace('panda-ai-call-pilot-v1-v33.mjs?v=33','panda-ai-call-pilot-v1-v34.mjs?v=34')
+          assert 'asr=sherpa34' in v34 and 'panda-hsk2-preview-core-v34.mjs?v=34' in v34
+          (root/'panda-tone-hsk1-v34.html').write_text(v34)
           entry=(root/'panda-tone-hsk1-v23.html').read_text()
           assert all(x in entry for x in ('localasr=1','tone23-fresh23','panda-ai-call-pilot-v1.mjs?v=33')), 'V23 entry packaging mismatch'
           assert 'partialVoicedEvidence' in (root/'assets/panda-ai-call-tone-worker-v1.mjs').read_text()
           assert 'partial-voiced-fragment' in (root/'assets/panda-ai-call-pilot-v1.mjs').read_text()
           PY
+          # Only V34 gets the new core and ASR; V33 and older entries remain pinned.
+          for name in panda-sherpa-worker-v34.js panda-sherpa-local-asr-v34.mjs panda-hsk2-preview-core-v1.mjs; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/trommelschlager-ai/chinese-coach-pwa/$SHERPA_REVISION/assets/$name" -o "/tmp/$name"
+          done
+          cp /tmp/panda-sherpa-worker-v34.js /tmp/panda-sherpa-local-asr-v34.mjs site/call-preview/assets/
+          test "$(git hash-object site/call-preview/assets/panda-sherpa-worker-v34.js)" = 6ddcc054057719ec78b94bdff4a9378ab5f770be
+          test "$(git hash-object /tmp/panda-hsk2-preview-core-v1.mjs)" = 54b50f8dc772aec165f19b099795eacca674185a
+          sed -e 's/panda-tone-local-asr-v1.mjs?v=19/panda-tone-local-asr-v33.mjs?v=33/g' -e 's/panda-ai-call-tone-capture-v1.mjs?v=22/panda-ai-call-tone-capture-v1-v31.mjs?v=31/g' /tmp/panda-hsk2-preview-core-v1.mjs > site/call-preview/assets/panda-hsk2-preview-core-v34.mjs
+          grep -Fq 'panda-sherpa-local-asr-v34.mjs?v=34' site/call-preview/assets/panda-hsk2-preview-core-v34.mjs
+          mkdir -p site/call-preview/assets/panda-sherpa-v34
+          cp /tmp/sherpa-v34-runtime/* site/call-preview/assets/panda-sherpa-v34/
+          (cd site/call-preview && sha256sum -c assets/panda-sherpa-v34/SHA256SUMS)
+          printf '%s\n' "$SHERPA_REVISION" > site/call-preview/sherpa-revision.txt
           cat > site/call-preview/index.html <<'EOF'
-          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v33.html">Panda Tone AI V33 · подтверждение неполной фразы</a><a href="panda-tone-hsk1-v32.html">Panda Tone AI V32 · сохранение отчётов</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
+          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v34.html">Panda Tone AI V34 · Sherpa-ONNX</a><a href="panda-tone-hsk1-v33.html">Panda Tone AI V33 · подтверждение неполной фразы</a><a href="panda-tone-hsk1-v32.html">Panda Tone AI V32 · сохранение отчётов</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
           EOF
           touch site/.nojekyll
+      - name: Check packaged V34 model and entry
+        if: steps.revision.outputs.changed == 'true'
+        run: |
+          test -s site/call-preview/assets/panda-sherpa-v34/sherpa-onnx-wasm-main-asr.wasm
+          test -s site/call-preview/assets/panda-sherpa-v34/sherpa-onnx-wasm-main-asr.data
+          node --check site/call-preview/assets/panda-hsk2-preview-core-v34.mjs
+          node --check site/call-preview/assets/panda-sherpa-worker-v34.js
+          node --check site/call-preview/assets/panda-sherpa-local-asr-v34.mjs
       - uses: actions/upload-pages-artifact@v3
         if: steps.revision.outputs.changed == 'true'
         with:
@@ -462,6 +504,34 @@ jobs:
               assert box and box['y']+box['height']<=853, box
               page.screenshot(path='street-hsk2-browser-report/tone-live-v33.png')
               print('Published tone panel:',panel.inner_text())
+              browser.close()
+          PY
+      - name: Verify published V34 engine and real microphone pipeline
+        run: |
+          curl -fsSL --retry 3 "$TEST_ORIGIN/call-preview/assets/panda-live-voice-v2/hello.mp3" -o /tmp/panda-v34-hello.mp3
+          ffmpeg -y -v error -i /tmp/panda-v34-hello.mp3 -af apad -t 5 -ac 1 -ar 16000 /tmp/panda-v34-hello.wav
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os, json
+          with sync_playwright() as p:
+              browser=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture=/tmp/panda-v34-hello.wav%noloop'])
+              page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,permissions=['microphone'])
+              page.goto(os.environ['TEST_ORIGIN']+'/call-preview/panda-tone-hsk1-v34.html',wait_until='domcontentloaded')
+              assert 'asr=sherpa34' in page.url
+              page.locator('.pgc-answer:enabled').click(timeout=30000)
+              page.wait_for_function("window.PandaApprovedBridge337?.callPilot?.snapshot().connected && !window.PandaApprovedBridge337.callPilot.snapshot().voiceBusy",timeout=30000)
+              page.evaluate("async()=>{const m=await import('./assets/panda-sherpa-local-asr-v34.mjs?v=34');await m.loadLocalChinese();}")
+              page.locator('.pgc-speak').click()
+              consent=page.locator('#speech-dialog')
+              if consent.is_visible():
+                  consent.get_by_role('button',name='Разрешить').click(timeout=3000)
+              page.wait_for_function("window.PandaApprovedBridge337?.callPilot?.tone?.()?.status==='measured'",timeout=35000)
+              r=page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
+              assert r.get('recognizedText')=='你好',r
+              assert r.get('asrTiming',{}).get('engine')=='sherpa-zipformer-zh-14m',r
+              assert r.get('grade') is None and r.get('canAffectProgress') is False,r
+              print(json.dumps({k:r.get(k) for k in ['phrase','recognizedText','asrMs','analysisMs','pitchMs','asrTiming']},ensure_ascii=False))
+              page.screenshot(path='street-hsk2-browser-report/tone-live-v34.png')
               browser.close()
           PY
       - uses: actions/upload-artifact@v4
