@@ -508,6 +508,7 @@ jobs:
           PY
       - name: Verify published V34 engine and real microphone pipeline
         run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           curl -fsSL --retry 3 "$TEST_ORIGIN/call-preview/assets/panda-live-voice-v2/hello.mp3" -o /tmp/panda-v34-hello.mp3
           ffmpeg -y -v error -i /tmp/panda-v34-hello.mp3 -af apad -t 5 -ac 1 -ar 16000 /tmp/panda-v34-hello.wav
           python - <<'PY'
