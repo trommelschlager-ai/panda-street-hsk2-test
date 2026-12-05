@@ -19,6 +19,7 @@ env:
   CALL_REVISION: 849e4fe7383614e7d6482635c3d33f172c9bdc38
   SHERPA_REVISION: fe39f19ebe88147c1ea8e430744ca85ef9d4f926
   PITCH_REVISION: 3d6923627031a51955c92fd0b342334cc204ab25
+  READINESS_REVISION: 18d26fffd0b3972879704a2c7edeb18d6a05d9f2
 
 jobs:
   package:
@@ -48,7 +49,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -330,8 +331,44 @@ jobs:
           for name in panda-pitch-v35-shared.mjs panda-ai-call-tone-worker-v1-v35.mjs panda-ai-call-tone-capture-v1-v35.mjs panda-hsk2-preview-core-v35.mjs panda-ai-call-pilot-v1-v35.mjs; do
             node --check "site/call-preview/assets/$name"
           done
+          # V36 changes readiness only; keep V35 model, capture, pitch worker, and original visual design.
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/trommelschlager-ai/chinese-coach-pwa/$READINESS_REVISION/assets/panda-hsk2-preview-core-v1.mjs" -o /tmp/core-v36.mjs
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/trommelschlager-ai/chinese-coach-pwa/$READINESS_REVISION/assets/panda-ai-call-pilot-v1.mjs" -o /tmp/ui-v36.mjs
+          test "$(git hash-object /tmp/core-v36.mjs)" = d08db529fa5616b3e4c98c183a4bdae2db0d60fa
+          test "$(git hash-object /tmp/ui-v36.mjs)" = 982b77b45c2f8003cea867d22bad3799c148a655
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('site/call-preview')
+          assets=root/'assets'
+          core=Path('/tmp/core-v36.mjs').read_text()
+          for a,b in [('panda-tone-local-asr-v1.mjs?v=19','panda-tone-local-asr-v33.mjs?v=33'),('panda-ai-call-tone-capture-v1.mjs?v=22','panda-ai-call-tone-capture-v1-v35.mjs?v=35')]:
+              assert a in core,a
+              core=core.replace(a,b)
+          (assets/'panda-hsk2-preview-core-v36.mjs').write_text(core)
+          # Transplant only the source-verified new microphone-state logic into V35 UI.
+          ui=(assets/'panda-ai-call-pilot-v1-v35.mjs').read_text()
+          new=Path('/tmp/ui-v36.mjs').read_text()
+          a=ui.index("  q('.pgc-phase').textContent=speaking?")
+          end="q('.pgc-speak').setAttribute('aria-label',snap.active?'Остановить запись':'Говорить');"
+          b=ui.index(end,a)+len(end)
+          c=new.index('  const toneStatus=pilot.tone?.()?.status,localModelState=cs.localModelState;')
+          end2="q('.pgc-speak').setAttribute('aria-label',micRecording?'Остановить запись':'Говорить');"
+          d=new.index(end2,c)+len(end2)
+          ui=ui[:a]+new[c:d]+ui[b:]
+          ui=ui.replace('V35 · Sherpa · запись','V36 · Sherpa · запись').replace('panda-tone-v35-last-reports','panda-tone-v36-last-reports')
+          (assets/'panda-ai-call-pilot-v1-v36.mjs').write_text(ui)
+          v36=(root/'panda-tone-hsk1-v35.html').read_text()
+          for a,b in [('rev=tone35','rev=tone36'),('panda-hsk2-preview-core-v35.mjs?v=35','panda-hsk2-preview-core-v36.mjs?v=36'),('panda-ai-call-pilot-v1-v35.mjs?v=35','panda-ai-call-pilot-v1-v36.mjs?v=36')]:
+              assert a in v36,a
+              v36=v36.replace(a,b)
+          assert 'asr=sherpa34' in v36
+          (root/'panda-tone-hsk1-v36.html').write_text(v36)
+          PY
+          node --check site/call-preview/assets/panda-hsk2-preview-core-v36.mjs
+          node --check site/call-preview/assets/panda-ai-call-pilot-v1-v36.mjs
+          printf '%s\n' "$READINESS_REVISION" > site/call-preview/readiness-revision.txt
           cat > site/call-preview/index.html <<'EOF'
-          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v35.html">Panda Tone AI V35 · ускоренный анализ тонов</a><a href="panda-tone-hsk1-v34.html">Panda Tone AI V34 · Sherpa-ONNX</a><a href="panda-tone-hsk1-v33.html">Panda Tone AI V33 · подтверждение неполной фразы</a><a href="panda-tone-hsk1-v32.html">Panda Tone AI V32 · сохранение отчётов</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
+          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v36.html">Panda Tone AI V36 · готовность микрофона</a><a href="panda-tone-hsk1-v35.html">Panda Tone AI V35 · ускоренный анализ тонов</a><a href="panda-tone-hsk1-v34.html">Panda Tone AI V34 · Sherpa-ONNX</a><a href="panda-tone-hsk1-v33.html">Panda Tone AI V33 · подтверждение неполной фразы</a><a href="panda-tone-hsk1-v32.html">Panda Tone AI V32 · сохранение отчётов</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
           EOF
           touch site/.nojekyll
       - name: Check packaged V34 model and entry
@@ -615,6 +652,63 @@ jobs:
               print(json.dumps({k:r.get(k) for k in ['phrase','recognizedText','asrMs','analysisMs','pitchMs','asrTiming']},ensure_ascii=False))
               page.screenshot(path='street-hsk2-browser-report/tone-live-v35.png')
               browser.close()
+          PY
+      - name: Verify V36 cold preload and delayed real microphone readiness
+        run: |
+          python - <<'PY'
+          import asyncio,os,json
+          from playwright.async_api import async_playwright
+          async def main():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture=/tmp/panda-v34-hello.wav%noloop'])
+                  context=await browser.new_context(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,permissions=['microphone'])
+                  page=await context.new_page()
+                  requested=asyncio.Event()
+                  release=asyncio.Event()
+                  async def delay_model(route):
+                      requested.set()
+                      await release.wait()
+                      await route.continue_()
+                  await context.route('**/panda-sherpa-local-asr-v34.mjs*',delay_model)
+                  await page.add_init_script("""(() => {
+                    window.__micRequests=0;
+                    const media=navigator.mediaDevices;
+                    const original=media.getUserMedia.bind(media);
+                    media.getUserMedia=async (...args)=>{
+                      window.__micRequests++;
+                      await new Promise(resolve=>setTimeout(resolve,2000));
+                      return original(...args);
+                    };
+                  })()""")
+                  await page.goto(os.environ['TEST_ORIGIN']+'/call-preview/panda-tone-hsk1-v36.html',wait_until='domcontentloaded')
+                  await asyncio.wait_for(requested.wait(),timeout=30)
+                  await page.locator('.pgc-answer:enabled').wait_for(timeout=30000)
+                  assert await page.evaluate('window.__micRequests')==0, 'Preloading must not request microphone access'
+                  await page.locator('.pgc-answer:enabled').click(timeout=30000)
+                  await page.wait_for_function("window.PandaApprovedBridge337?.callPilot?.snapshot().connected && !window.PandaApprovedBridge337.callPilot.snapshot().voiceBusy",timeout=30000)
+                  await page.wait_for_function("document.querySelector('.pgc-phase')?.textContent.includes('Подготовка модели')",timeout=15000)
+                  assert await page.locator('.pgc-speak').is_disabled()
+                  assert await page.evaluate('window.__micRequests')==0
+                  await page.screenshot(path='street-hsk2-browser-report/tone-v36-loading.png')
+                  release.set()
+                  await page.wait_for_function("window.PandaApprovedBridge337.callPilot.snapshot().localModelState==='ready'",timeout=125000)
+                  await page.locator('.pgc-speak:enabled').click(timeout=10000)
+                  consent=page.locator('#speech-dialog')
+                  if await consent.is_visible():
+                      await consent.get_by_role('button',name='Разрешить').click(timeout=3000)
+                  await page.wait_for_function("document.querySelector('.pgc-phase')?.textContent.includes('Подключение микрофона')",timeout=10000)
+                  assert not await page.locator('.pgc-speak').evaluate("e=>e.classList.contains('recording')")
+                  await page.screenshot(path='street-hsk2-browser-report/tone-v36-connecting.png')
+                  await page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.status==='recording' && document.querySelector('.pgc-phase')?.textContent.includes('Панда слушает')",timeout=10000)
+                  await page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.status==='measured'",timeout=35000)
+                  r=await page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
+                  assert r.get('recognizedText')=='你好',r
+                  assert r.get('asrTiming',{}).get('engine')=='sherpa-zipformer-zh-14m',r
+                  assert r.get('grade') is None and r.get('canAffectProgress') is False,r
+                  print('V36 preload before answer, no premature recording, delayed microphone and real ASR passed:',json.dumps({k:r.get(k) for k in ['recognizedText','asrMs','analysisMs','pitchMs']},ensure_ascii=False))
+                  await page.screenshot(path='street-hsk2-browser-report/tone-live-v36.png')
+                  await browser.close()
+          asyncio.run(main())
           PY
       - uses: actions/upload-artifact@v4
         if: always()
