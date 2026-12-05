@@ -434,11 +434,13 @@ jobs:
               panel.wait_for(state='visible',timeout=30000)
               assert 'Panda Tone AI' in panel.inner_text()
               assert 'ожидаю' in panel.inner_text(), panel.inner_text()
-              page.wait_for_function("document.querySelector('#pg-classic-call').classList.contains('pgc-compact-v23')")
+              page.wait_for_function("document.querySelector('#pg-classic-call').dataset.referenceArt === 'ready' && document.querySelector('#pg-classic-call').classList.contains('pgc-compact-v23')",timeout=30000)
+              page.evaluate("document.fonts.ready")
+              page.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
               card=page.locator('.pgc-question').bounding_box()
               for name in ['pinyin-toggle','translation-toggle','hint','speed']:
                   tab=page.locator('.pgc-'+name).bounding_box()
-                  assert tab and card and tab['y']>=card['y'] and tab['y']+tab['height']<=card['y']+card['height']+1, name
+                  assert tab and card and tab['y']>=card['y'] and tab['y']+tab['height']<=card['y']+card['height']+1, (name,tab,card)
               box=panel.bounding_box()
               assert box and box['y']+box['height']<=853, box
               page.screenshot(path='street-hsk2-browser-report/tone-live-v32.png')
