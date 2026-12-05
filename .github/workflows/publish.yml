@@ -16,7 +16,7 @@ concurrency:
 
 env:
   TEST_ORIGIN: https://trommelschlager-ai.github.io/panda-street-hsk2-test
-  CALL_REVISION: f40fa3befef3ebda47e326eb953f69d30bae6a9d
+  CALL_REVISION: 1463c16f32aaa8e73cf9243cf0da36b28b2d9120
 
 jobs:
   package:
@@ -46,7 +46,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v30.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v31.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for attempt in {1..120}; do
-            run=$(curl -fsS --retry 2 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47459289813)
+            run=$(curl -fsS --retry 2 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47472315395)
             test "$(jq -r .head_sha <<< "$run")" = "$CALL_REVISION"
             if [[ "$(jq -r .status <<< "$run")" == completed ]]; then
               test "$(jq -r .conclusion <<< "$run")" = success
@@ -76,7 +76,7 @@ jobs:
             fi
             sleep 10
           done
-          echo "Exact V30 QA not yet complete; do not deploy."
+          echo "Exact V31 QA not yet complete; do not deploy."
           exit 1
       - name: Package the existing lesson
         if: steps.revision.outputs.changed == 'true'
@@ -126,6 +126,15 @@ jobs:
           grep -q 'createStreamingASRGain' site/call-preview/assets/panda-tone-local-asr-v27.mjs
           curl --retry 4 --retry-delay 2 -fsS https://raw.githubusercontent.com/trommelschlager-ai/chinese-coach-pwa/9755833ae32cb79459643f91f0b789b3f2eec226/assets/panda-tone-local-asr-v1.mjs -o site/call-preview/assets/panda-tone-local-asr-v1.mjs
           test "$(git hash-object site/call-preview/assets/panda-tone-local-asr-v1.mjs)" = 95370baa50608e06096737c04f04355b5eba6ae4
+          # Isolate V31 diagnostic modules and restore the exact V30 controls.
+          for name in panda-tone-validator-v6 panda-ai-call-tone-worker-v1 panda-ai-call-tone-capture-v1 panda-ai-call-pilot-v1; do
+            cp "site/call-preview/assets/$name.mjs" "site/call-preview/assets/$name-v31.mjs"
+            curl --retry 4 --retry-delay 2 -fsS "https://raw.githubusercontent.com/trommelschlager-ai/chinese-coach-pwa/f40fa3befef3ebda47e326eb953f69d30bae6a9d/assets/$name.mjs" -o "site/call-preview/assets/$name.mjs"
+          done
+          test "$(git hash-object site/call-preview/assets/panda-tone-validator-v6-v31.mjs)" = 672bf45062cea27e1cf4af6b52be2fb6854aa183
+          test "$(git hash-object site/call-preview/assets/panda-ai-call-tone-worker-v1-v31.mjs)" = 5532641d44349740f7545dd984318b5bc2c97a27
+          test "$(git hash-object site/call-preview/assets/panda-ai-call-tone-capture-v1-v31.mjs)" = f9df04dbbc4da1bc777b4e74fb60d8a1e34c5e95
+          test "$(git hash-object site/call-preview/assets/panda-ai-call-pilot-v1-v31.mjs)" = 35725888944b38b60b66c64ac56f340699136eb2
           # Isolate V30 worker/validator and pin the original V29 modules.
           for name in panda-tone-validator-v6 panda-ai-call-tone-worker-v1; do
             cp "site/call-preview/assets/$name.mjs" "site/call-preview/assets/$name-v30.mjs"
@@ -200,13 +209,28 @@ jobs:
           v30=v29.replace('rev=tone29','rev=tone30').replace('panda-hsk2-preview-core-v29.mjs?v=29','panda-hsk2-preview-core-v30.mjs?v=30').replace('panda-ai-call-pilot-v1-v29.mjs?v=29','panda-ai-call-pilot-v1-v30.mjs?v=30')
           assert 'panda-hsk2-preview-core-v30.mjs?v=30' in v30 and 'panda-ai-call-pilot-v1-v30.mjs?v=30' in v30
           (root/'panda-tone-hsk1-v30.html').write_text(v30)
+          worker31=assets/'panda-ai-call-tone-worker-v1-v31.mjs'
+          worker31.write_text(worker31.read_text().replace('panda-tone-validator-v6.mjs?v=22','panda-tone-validator-v6-v31.mjs?v=31'))
+          assert 'describeToneEvidence(analysis)' in worker31.read_text()
+          assert 'panda-tone-validator-v6-v31.mjs?v=31' in worker31.read_text()
+          capture31=assets/'panda-ai-call-tone-capture-v1-v31.mjs'
+          capture31.write_text(capture31.read_text().replace('panda-ai-call-tone-worker-v1.mjs?v=22','panda-ai-call-tone-worker-v1-v31.mjs?v=31'))
+          assert 'evidence:data?.evidence??null' in capture31.read_text()
+          assert 'panda-ai-call-tone-worker-v1-v31.mjs?v=31' in capture31.read_text()
+          (assets/'panda-hsk2-preview-core-v31.mjs').write_text(core29.replace('panda-ai-call-tone-capture-v1.mjs?v=22','panda-ai-call-tone-capture-v1-v31.mjs?v=31'))
+          ui31=assets/'panda-ai-call-pilot-v1-v31.mjs'
+          ui31.write_text(ui31.read_text().replace('V23 · запись','V31 · запись'))
+          assert 'result.evidence' in ui31.read_text()
+          v31=v30.replace('rev=tone30','rev=tone31').replace('panda-hsk2-preview-core-v30.mjs?v=30','panda-hsk2-preview-core-v31.mjs?v=31').replace('panda-ai-call-pilot-v1-v30.mjs?v=30','panda-ai-call-pilot-v1-v31.mjs?v=31')
+          assert 'panda-hsk2-preview-core-v31.mjs?v=31' in v31 and 'panda-ai-call-pilot-v1-v31.mjs?v=31' in v31
+          (root/'panda-tone-hsk1-v31.html').write_text(v31)
           entry=(root/'panda-tone-hsk1-v23.html').read_text()
           assert all(x in entry for x in ('localasr=1','tone23-fresh23','panda-ai-call-pilot-v1.mjs?v=33')), 'V23 entry packaging mismatch'
           assert 'partialVoicedEvidence' in (root/'assets/panda-ai-call-tone-worker-v1.mjs').read_text()
           assert 'partial-voiced-fragment' in (root/'assets/panda-ai-call-pilot-v1.mjs').read_text()
           PY
           cat > site/call-preview/index.html <<'EOF'
-          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
+          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
           EOF
           touch site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
@@ -293,6 +317,21 @@ jobs:
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-hsk2-preview-core-v30.mjs?v=30" -o /tmp/core-v30.mjs
           grep -Fq 'panda-tone-local-asr-v28.mjs?v=28' /tmp/core-v30.mjs
           grep -Fq 'panda-ai-call-tone-capture-v30.mjs?v=30' /tmp/core-v30.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v31.html?rev=$CALL_REVISION" -o /tmp/tone-v31.html
+          grep -Fq 'panda-hsk2-preview-core-v31.mjs?v=31' /tmp/tone-v31.html
+          grep -Fq 'panda-ai-call-pilot-v1-v31.mjs?v=31' /tmp/tone-v31.html
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-tone-validator-v6-v31.mjs?v=31" -o /tmp/validator-v31.mjs
+          test "$(git hash-object /tmp/validator-v31.mjs)" = 672bf45062cea27e1cf4af6b52be2fb6854aa183
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-worker-v1-v31.mjs?v=31" -o /tmp/worker-v31.mjs
+          grep -Fq 'describeToneEvidence(analysis)' /tmp/worker-v31.mjs
+          grep -Fq 'panda-tone-validator-v6-v31.mjs?v=31' /tmp/worker-v31.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-hsk2-preview-core-v31.mjs?v=31" -o /tmp/core-v31.mjs
+          grep -Fq 'panda-tone-local-asr-v28.mjs?v=28' /tmp/core-v31.mjs
+          grep -Fq 'panda-ai-call-tone-capture-v1-v31.mjs?v=31' /tmp/core-v31.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-capture-v1-v31.mjs?v=31" -o /tmp/capture-v31.mjs
+          grep -Fq 'evidence:data?.evidence??null' /tmp/capture-v31.mjs
+          curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-pilot-v1-v31.mjs?v=31" -o /tmp/ui-v31.mjs
+          grep -Fq 'result.evidence' /tmp/ui-v31.mjs
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-tone-capture-v1.mjs?v=22&rev=$CALL_REVISION" -o /tmp/tone-capture.mjs
           grep -q "phase:'prepare'" /tmp/tone-capture.mjs
           grep -q "phase:'align'" /tmp/tone-capture.mjs
@@ -372,7 +411,7 @@ jobs:
           with sync_playwright() as p:
               browser=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'])
               page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
-              page.goto(os.environ['TEST_ORIGIN']+'/call-preview/panda-tone-hsk1-v30.html',wait_until='domcontentloaded')
+              page.goto(os.environ['TEST_ORIGIN']+'/call-preview/panda-tone-hsk1-v31.html',wait_until='domcontentloaded')
               page.locator('.pgc-answer:enabled').click(timeout=30000)
               panel=page.locator('.pgc-tone-summary')
               panel.wait_for(state='visible',timeout=30000)
@@ -385,7 +424,7 @@ jobs:
                   assert tab and card and tab['y']>=card['y'] and tab['y']+tab['height']<=card['y']+card['height']+1, name
               box=panel.bounding_box()
               assert box and box['y']+box['height']<=853, box
-              page.screenshot(path='street-hsk2-browser-report/tone-live-v30.png')
+              page.screenshot(path='street-hsk2-browser-report/tone-live-v31.png')
               print('Published tone panel:',panel.inner_text())
               browser.close()
           PY
