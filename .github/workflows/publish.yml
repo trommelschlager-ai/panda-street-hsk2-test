@@ -20,6 +20,7 @@ env:
   SHERPA_REVISION: fe39f19ebe88147c1ea8e430744ca85ef9d4f926
   PITCH_REVISION: 3d6923627031a51955c92fd0b342334cc204ab25
   READINESS_REVISION: 18d26fffd0b3972879704a2c7edeb18d6a05d9f2
+  COURSE_REVISION: b3a2adf9c4f5a91021bf54068e48e8c069315be2
 
 jobs:
   package:
@@ -49,7 +50,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -105,6 +106,17 @@ jobs:
           set -euo pipefail
           run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47547502769)
           test "$(jq -r .head_sha <<< "$run")" = "$PITCH_REVISION"
+          test "$(jq -r .status <<< "$run")" = completed
+          test "$(jq -r .conclusion <<< "$run")" = success
+      - name: Require exact successful course integration checks
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/47553683334)
+          test "$(jq -r .head_sha <<< "$run")" = "$COURSE_REVISION"
           test "$(jq -r .status <<< "$run")" = completed
           test "$(jq -r .conclusion <<< "$run")" = success
       - name: Package the existing lesson
@@ -367,8 +379,65 @@ jobs:
           node --check site/call-preview/assets/panda-hsk2-preview-core-v36.mjs
           node --check site/call-preview/assets/panda-ai-call-pilot-v1-v36.mjs
           printf '%s\n' "$READINESS_REVISION" > site/call-preview/readiness-revision.txt
+          # Shared course entries reuse the verified V36 assets. Original V36 remains byte-identical.
+          for name in panda-tone-course-gate-v1.mjs panda-hsk2-preview-core-v1.mjs panda-ai-call-pilot-v1.mjs; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/trommelschlager-ai/chinese-coach-pwa/$COURSE_REVISION/assets/$name" -o "/tmp/course-$name"
+          done
+          test "$(git hash-object /tmp/course-panda-tone-course-gate-v1.mjs)" = 41f74a1aedbedfaf19e3dab78b4973a4a35c5fd9
+          test "$(git hash-object /tmp/course-panda-hsk2-preview-core-v1.mjs)" = 952a5e9babc2159ad09d80503d13931960f739bf
+          test "$(git hash-object /tmp/course-panda-ai-call-pilot-v1.mjs)" = 386121a3a5f931f11cc05363068007bdd227f059
+          cp /tmp/course-panda-tone-course-gate-v1.mjs site/call-preview/assets/panda-tone-course-gate-v1.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('site/call-preview')
+          assets=root/'assets'
+          core=Path('/tmp/course-panda-hsk2-preview-core-v1.mjs').read_text()
+          for a,b in [('panda-tone-local-asr-v1.mjs?v=19','panda-tone-local-asr-v33.mjs?v=33'),('panda-ai-call-tone-capture-v1.mjs?v=22','panda-ai-call-tone-capture-v1-v35.mjs?v=35')]:
+              assert a in core,a
+              core=core.replace(a,b)
+          (assets/'panda-hsk2-preview-core-course-v36.mjs').write_text(core)
+          ui=(assets/'panda-ai-call-pilot-v1-v36.mjs').read_text()
+          source=Path('/tmp/course-panda-ai-call-pilot-v1.mjs').read_text()
+          changes=[
+              ("const hsk1=params.get('lesson')==='1'&&params.get('from')==='hsk1-first';","const courseLesson=courseHSK1Lesson(params);\nconst hsk1=!!courseLesson||(params.get('lesson')==='1'&&params.get('from')==='hsk1-first');"),
+              ("const tonePilot=hsk1&&params.get('tone')==='1';","const tonePilot=(hsk1&&params.get('tone')==='1')||courseDayToneEnabled(params);"),
+              ("const back=hsk2?'./hsk2-lesson1.html?step=8':'./hsk1-first-v189.html';","const back=hsk2?'./hsk2-lesson1.html?step=8':courseLesson?'./'+COURSE_HSK1_BACK[courseLesson]:'./hsk1-first-v189.html';"),
+              ('<span>Урок 1</span>','<span>Урок ${courseLesson||1}</span>'),
+              ("const line=b.snapshot().current||{},examples=classicHintsFor(line.hanzi||line.panda);","const line=b.snapshot().current||{},courseExamples=b.callPilot?.courseHints?.()||[],examples=courseExamples.length?courseExamples:classicHintsFor(line.hanzi||line.panda);")
+          ]
+          for a,b in changes:
+              assert a in ui and b in source,a
+              ui=ui.replace(a,b)
+          ui="import {courseDayToneEnabled,courseHSK1Lesson,COURSE_HSK1_BACK} from './panda-tone-course-gate-v1.mjs';\n"+ui
+          ui=ui.replace('panda-tone-v36-last-reports','panda-tone-course-v36-last-reports')
+          (assets/'panda-ai-call-pilot-course-v36.mjs').write_text(ui)
+          template=(root/'panda-tone-hsk1-v36.html').read_text()
+          for a,b in [('panda-hsk2-preview-core-v36.mjs?v=36','panda-hsk2-preview-core-course-v36.mjs?v=36'),('panda-ai-call-pilot-v1-v36.mjs?v=36','panda-ai-call-pilot-course-v36.mjs?v=36')]:
+              assert a in template,a
+              template=template.replace(a,b)
+          original='?call=1&lesson=1&from=hsk1-first&tone=1&localasr=1&asr=sherpa34&rev=tone36'
+          assert original in template
+          routes=[]
+          themes=['Местоимения','Числа','Дни недели','Даты и месяцы','Семья','Погода']
+          for lesson,theme in enumerate(themes,2):
+              filename=f'panda-tone-hsk1-lesson{lesson}-v36.html'
+              query=f'?call=1&lesson={lesson}&from=hsk1-lesson{lesson}&tone=1&localasr=1&asr=sherpa34&courseTone=1&rev=tone36course'
+              (root/filename).write_text(template.replace(original,query))
+              routes.append((filename,f'HSK1 · Урок {lesson} · {theme}'))
+          filename='panda-tone-hsk2-day-v36.html'
+          query='?call=1&practice=day&from=hsk2-lesson1&mini=2&tone=1&localasr=1&asr=sherpa34&courseTone=1&rev=tone36course'
+          (root/filename).write_text(template.replace(original,query))
+          routes.append((filename,'HSK2 · Мой день'))
+          routes.insert(0,('panda-tone-hsk1-v36.html','HSK1 · Урок 1 · Эталон'))
+          links=''.join(f'<a href="{file}">{label}</a>' for file,label in routes)
+          (root/'courses-v36.html').write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panda AI · Звонки V36</title><style>body{background:#101820;color:#fff;font:17px system-ui;margin:0;padding:24px;max-width:480px;margin-inline:auto}a{display:block;color:white;background:#193b42;border:1px solid #e8ba5b;padding:15px;border-radius:12px;margin:10px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Panda AI · V36</h1><p>Единый стандарт звонков</p>'+links+'<small>Тестовая сборка. Контуры измеряются, оценка тонов пока не подтверждена.</small></html>')
+          PY
+          node --check site/call-preview/assets/panda-hsk2-preview-core-course-v36.mjs
+          node --check site/call-preview/assets/panda-ai-call-pilot-course-v36.mjs
+          node --check site/call-preview/assets/panda-tone-course-gate-v1.mjs
+          printf '%s\n' "$COURSE_REVISION" > site/call-preview/course-revision.txt
           cat > site/call-preview/index.html <<'EOF'
-          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v36.html">Panda Tone AI V36 · готовность микрофона</a><a href="panda-tone-hsk1-v35.html">Panda Tone AI V35 · ускоренный анализ тонов</a><a href="panda-tone-hsk1-v34.html">Panda Tone AI V34 · Sherpa-ONNX</a><a href="panda-tone-hsk1-v33.html">Panda Tone AI V33 · подтверждение неполной фразы</a><a href="panda-tone-hsk1-v32.html">Panda Tone AI V32 · сохранение отчётов</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
+          <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка звонков Panda Go</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Проверка звонков</h1><a href="courses-v36.html">Все звонки HSK1 + HSK2 Мой день · V36</a><a href="panda-voice-pilot.html?call=1&amp;lesson=1&amp;from=hsk1-first">Panda AI · HSK1</a><a href="panda-voice-pilot.html?call=1&amp;practice=day&amp;from=hsk2-lesson1">Panda AI · HSK2</a><a href="panda-street-hsk2-pilot.html">Panda Street · HSK2</a><a href="panda-tone-hsk1-v36.html">Panda Tone AI V36 · готовность микрофона</a><a href="panda-tone-hsk1-v35.html">Panda Tone AI V35 · ускоренный анализ тонов</a><a href="panda-tone-hsk1-v34.html">Panda Tone AI V34 · Sherpa-ONNX</a><a href="panda-tone-hsk1-v33.html">Panda Tone AI V33 · подтверждение неполной фразы</a><a href="panda-tone-hsk1-v32.html">Panda Tone AI V32 · сохранение отчётов</a><a href="panda-tone-hsk1-v31.html">Panda Tone AI V31 · диагностика слогов</a><a href="panda-tone-hsk1-v30.html">Panda Tone AI V30 · границы речи и конечный шум</a><a href="panda-tone-hsk1-v29.html">Panda Tone AI V29 · короткие участки голоса</a><a href="panda-tone-hsk1-v28.html">Panda Tone AI V28 · сокращение очереди ASR</a><a href="panda-tone-hsk1-v27.html">Panda Tone AI V27 · усиление тихого голоса</a><a href="panda-tone-hsk1-v23.html">Panda Tone AI V23 · локальное распознавание HSK1</a><a href="panda-tone-hsk1-v8.html">Panda Tone AI · резервный режим</a><small>Изолированная тестовая сборка. Основная версия не изменена.</small></html>
           EOF
           touch site/.nojekyll
       - name: Check packaged V34 model and entry
@@ -709,6 +778,70 @@ jobs:
                   await page.screenshot(path='street-hsk2-browser-report/tone-live-v36.png')
                   await browser.close()
           asyncio.run(main())
+          PY
+      - name: Verify all seven new course routes in the published V36 interface
+        run: |
+          curl -fsSL --retry 3 "$TEST_ORIGIN/call-preview/assets/panda-ai-call-hint-voice-20261204/CH-008.mp3" -o /tmp/panda-v36-day.mp3
+          ffmpeg -y -v error -i /tmp/panda-v36-day.mp3 -af apad -t 7 -ac 1 -ar 16000 /tmp/panda-v36-day.wav
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os,json
+          origin=os.environ['TEST_ORIGIN']+'/call-preview/'
+          with sync_playwright() as p:
+              browser=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture=/tmp/panda-v34-hello.wav%noloop'])
+              expected={2:'你是老师吗',3:'你几岁',4:'今天星期几',5:'今天几月几号',6:'你有哥哥吗',7:'今天天气怎么样'}
+              norm=lambda s: ''.join(c for c in s if c not in '？！?！。，、,. ')
+              for lesson,question in expected.items():
+                  page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,permissions=['microphone'])
+                  page.goto(origin+f'panda-tone-hsk1-lesson{lesson}-v36.html',wait_until='domcontentloaded')
+                  page.wait_for_function("document.querySelector('#pg-classic-call')?.dataset.referenceArt==='ready'",timeout=30000)
+                  assert page.locator('#pg-classic-call').get_attribute('data-tone-pilot')=='true'
+                  page.locator('.pgc-answer:enabled').click(timeout=30000)
+                  page.wait_for_function("window.PandaApprovedBridge337?.callPilot?.snapshot().connected && !window.PandaApprovedBridge337.callPilot.snapshot().voiceBusy && window.PandaApprovedBridge337.callPilot.snapshot().localModelState==='ready'",timeout=125000)
+                  assert page.locator('.pgc-badges span').inner_text()==f'Урок {lesson}'
+                  assert page.locator('.pgc-badges b').inner_text()=='HSK1'
+                  page.locator('.pgc-speak:enabled').click()
+                  consent=page.locator('#speech-dialog')
+                  if consent.is_visible():
+                      consent.get_by_role('button',name='Разрешить').click(timeout=3000)
+                  page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.status==='measured'",timeout=35000)
+                  r=page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
+                  assert r.get('recognizedText')=='你好' and r.get('asrTiming',{}).get('engine')=='sherpa-zipformer-zh-14m',r
+                  assert r.get('grade') is None and r.get('canAffectProgress') is False,r
+                  page.wait_for_function("(q)=>{const b=window.PandaApprovedBridge337;return (b.snapshot().current.hanzi||b.snapshot().current.panda||'').replace(/[？！?！。，、,.\\s]/g,'')===q && !b.callPilot.snapshot().voiceBusy}",arg=question,timeout=30000)
+                  hints=page.evaluate("window.PandaApprovedBridge337.callPilot.courseHints()")
+                  assert hints,lesson
+                  page.screenshot(path=f'street-hsk2-browser-report/course-hsk1-{lesson}.png')
+                  print('HSK1 course:',lesson,question,hints[0]['zh'],r.get('analysisMs'))
+                  page.evaluate("(text)=>window.PandaApprovedBridge337.callPilot.send ? window.PandaApprovedBridge337.callPilot.send(text) : window.PandaApprovedBridge337.send(text)",hints[0]['zh'])
+                  if lesson!=7:
+                      page.wait_for_function("window.PandaApprovedBridge337.callPilot.snapshot().done",timeout=20000)
+                  else:
+                      page.wait_for_function("window.PandaApprovedBridge337.snapshot().current.panda?.includes('明天') || window.PandaApprovedBridge337.snapshot().current.hanzi?.includes('明天')",timeout=20000)
+                  page.close()
+              browser.close()
+              browser=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture=/tmp/panda-v36-day.wav%noloop'])
+              page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,permissions=['microphone'])
+              page.goto(origin+'panda-tone-hsk2-day-v36.html',wait_until='domcontentloaded')
+              page.wait_for_function("document.querySelector('#pg-classic-call')?.dataset.referenceArt==='ready'",timeout=30000)
+              assert page.locator('#pg-classic-call').get_attribute('data-tone-pilot')=='true'
+              page.locator('.pgc-answer:enabled').click(timeout=30000)
+              page.wait_for_function("window.PandaApprovedBridge337?.callPilot?.snapshot().connected && !window.PandaApprovedBridge337.callPilot.snapshot().voiceBusy && window.PandaApprovedBridge337.callPilot.snapshot().localModelState==='ready'",timeout=125000)
+              assert page.locator('.pgc-badges b').inner_text()=='HSK2'
+              assert norm(page.locator('.pgc-zh').inner_text())=='你早上做什么'
+              page.locator('.pgc-speak:enabled').click()
+              consent=page.locator('#speech-dialog')
+              if consent.is_visible():
+                  consent.get_by_role('button',name='Разрешить').click(timeout=3000)
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.status==='measured'",timeout=35000)
+              r=page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
+              assert norm(r.get('recognizedText',''))=='我每天早上都学习中文',r
+              assert r.get('asrTiming',{}).get('engine')=='sherpa-zipformer-zh-14m',r
+              assert r.get('grade') is None and r.get('canAffectProgress') is False,r
+              page.wait_for_function("window.PandaApprovedBridge337.snapshot().current.hanzi?.includes('起床以后')",timeout=30000)
+              page.screenshot(path='street-hsk2-browser-report/course-hsk2-day.png')
+              print('HSK2 My Day real microphone fixture:',json.dumps({k:r.get(k) for k in ['recognizedText','asrMs','analysisMs','pitchMs']},ensure_ascii=False))
+              browser.close()
           PY
       - uses: actions/upload-artifact@v4
         if: always()
