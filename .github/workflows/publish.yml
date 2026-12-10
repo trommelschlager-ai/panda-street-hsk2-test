@@ -24,6 +24,7 @@ env:
   QUIET_REVISION: 6caa03b7bba275cf1ad1450a733b0f3f55f9e102
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
+  CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
 
 jobs:
   package:
@@ -53,7 +54,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -602,6 +603,57 @@ jobs:
           du -sh site "$root"
           # Pages has a 1 GB published-site size limit.
           test "$(du -sb site | cut -f1)" -lt 1000000000
+      - uses: actions/checkout@v4
+        if: steps.revision.outputs.changed == 'true'
+        with:
+          repository: trommelschlager-ai/chinese-coach-pwa
+          ref: ${{ env.CALL_TEST_592_REVISION }}
+          path: call-test-592-source
+          persist-credentials: false
+      - name: Add independent Chrome-first speech test without changing V591
+        if: steps.revision.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for id in 48671456553 48671456511 48671456575; do
+            run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/$id")
+            test "$(jq -r .head_sha <<< "$run")" = "$CALL_TEST_592_REVISION"
+            test "$(jq -r .conclusion <<< "$run")" = success
+          done
+          test "$(git -C call-test-592-source rev-parse HEAD)" = "$CALL_TEST_592_REVISION"
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('call-test-592-source')
+          root=Path('site/call-test-v591')
+          core=(source/'assets/panda-hsk2-preview-core-v1.mjs').read_text()
+          assert "const autoTones=singleBrowserMic&&reserveState==='on'" in core
+          lines=core.splitlines(keepends=True)
+          matches=[i for i,line in enumerate(lines) if "navigator.serviceWorker.register('./sw.js" in line]
+          assert len(matches)==1
+          lines[matches[0]]='// No service worker in isolated preview.\n'
+          (root/'assets/panda-hsk2-preview-core-chrome-v592.mjs').write_text(''.join(lines))
+          (root/'assets/panda-ai-call-pilot-chrome-v592.mjs').write_bytes((source/'assets/panda-ai-call-pilot-v1.mjs').read_bytes())
+          html=(source/'panda-voice-pilot.html').read_text()
+          assert html.count('src="./assets/panda-hsk2-preview-core-v1.mjs?')==1
+          assert html.count('src="./assets/panda-ai-call-pilot-v1.mjs?')==1
+          html=html.replace('src="./assets/panda-hsk2-preview-core-v1.mjs?','src="./assets/panda-hsk2-preview-core-chrome-v592.mjs?')
+          html=html.replace('src="./assets/panda-ai-call-pilot-v1.mjs?','src="./assets/panda-ai-call-pilot-chrome-v592.mjs?')
+          for filename,query in [
+              ('family-chrome-v592.html','call=1&lesson=6&from=hsk1-course&tone=0'),
+              ('greetings-chrome-v592.html','call=1&lesson=1&from=hsk1-first&tone=0'),
+              ('profession-chrome-v592.html','call=1&lesson=2&from=hsk1-course&tone=0'),
+              ('day-chrome-v592.html','call=1&practice=day&from=hsk2-lesson1&tone=0'),
+              ('family-compare-v592.html','call=1&lesson=6&from=hsk1-course&tone=1')]:
+              boot="<script>history.replaceState(null,'',location.pathname+'?"+query+"&rev=592');</script>"
+              (root/filename).write_text(html.replace('<head>','<head>'+boot,1))
+          PY
+          root=site/call-test-v591
+          printf '%s\n' "$CALL_TEST_592_REVISION" > "$root/chrome-revision.txt"
+          node --check "$root/assets/panda-hsk2-preview-core-chrome-v592.mjs"
+          node --check "$root/assets/panda-ai-call-pilot-chrome-v592.mjs"
+          test "$(du -sb site | cut -f1)" -lt 1000000000
       - uses: actions/upload-pages-artifact@v3
         if: steps.revision.outputs.changed == 'true'
         with:
@@ -637,6 +689,10 @@ jobs:
           test "$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-test-v591/revision.txt?run=$GITHUB_RUN_ID")" = "$CALL_TEST_591_REVISION"
           curl --retry 4 --retry-delay 2 -fsS "$TEST_ORIGIN/call-test-v591/family.html" -o /tmp/call-test-591-family.html
           grep -Fq 'lesson=6&from=hsk1-course&tone=1&rev=591' /tmp/call-test-591-family.html
+          test "$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-test-v591/chrome-revision.txt?run=$GITHUB_RUN_ID")" = "$CALL_TEST_592_REVISION"
+          curl --retry 4 --retry-delay 2 -fsS "$TEST_ORIGIN/call-test-v591/family-chrome-v592.html" -o /tmp/family-chrome-v592.html
+          grep -Fq 'lesson=6&from=hsk1-course&tone=0&rev=592' /tmp/family-chrome-v592.html
+          grep -Fq 'panda-hsk2-preview-core-chrome-v592.mjs' /tmp/family-chrome-v592.html
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
           echo '9e0220631cddba7239e8155973cf7d153eceef05d99d6c59d20737f155db7a25  locked-incoming.webp' | sha256sum --check
