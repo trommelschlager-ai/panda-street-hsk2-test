@@ -595,8 +595,6 @@ jobs:
               ('day.html','call=1&practice=day&from=hsk2-lesson1&tone=1')]:
               boot="<script>history.replaceState(null,'',location.pathname+'?"+query+"&rev=591');</script>"
               (root/filename).write_text(html.replace('<head>','<head>'+boot,1))
-              directBoot="<script>history.replaceState(null,'',location.pathname+'?"+query+"&flow=direct&rev=para-v10');</script>"
-              (root/filename.replace('-v6.html','-v10.html')).write_text(html.replace('<head>','<head>'+directBoot,1))
           PY
           cat > "$root/index.html" <<'EOF'
           <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panda AI · тест 591</title><style>body{background:#101820;color:#fff;font:18px system-ui;margin:0;padding:24px;max-width:500px;margin-inline:auto}a{display:block;color:#fff;background:#1a4939;border:1px solid #e8ba5b;padding:18px;border-radius:16px;margin:12px 0;text-decoration:none}small{color:#c4cbd0}</style><h1>🐼 Panda AI · тест 591</h1><p>Открой в Chrome в режиме инкогнито. Разреши микрофон.</p><a href="family.html">Семья · 三口人</a><a href="greetings.html">Приветствия · 你好 / 早上好</a><a href="profession.html">Профессия · 我是老师</a><a href="day.html">HSK2 · Мой день</a><small>Тестовая версия. Голосовые контуры не являются подтверждённой оценкой. Офлайн-установка отключена. Не используй личные данные.</small></html>
@@ -713,6 +711,8 @@ jobs:
               ('day-para-v6.html','call=1&practice=day&from=hsk2-lesson1&tone=1&asr=para')]:
               boot="<script>history.replaceState(null,'',location.pathname+'?"+query+"&rev=para-v6');</script>"
               (root/filename).write_text(html.replace('<head>','<head>'+boot,1))
+              directBoot="<script>history.replaceState(null,'',location.pathname+'?"+query+"&flow=direct&rev=para-v10');</script>"
+              (root/filename.replace('-v6.html','-v10.html')).write_text(html.replace('<head>','<head>'+directBoot,1))
           PY
           root=site/call-test-v591
           printf '%s\n' "$PARA_CALL_REVISION" > "$root/para-call-revision.txt"
