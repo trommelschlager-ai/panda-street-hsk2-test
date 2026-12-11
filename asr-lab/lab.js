@@ -1,0 +1,83 @@
+'use strict';
+const $=id=>document.getElementById(id);
+let recorder=null,stream=null,recordTimer=0,clip=null,pcm=null,objectUrl=null,busy=false,epoch=0,worker=null,abortRun=null,report=[];
+function buttons(){const recording=!!recorder;$('record').disabled=recording||busy;$('stop').disabled=!recording;$('file').disabled=recording||busy;$('run').disabled=recording||busy||!pcm;$('cancel').disabled=!busy;$('copy').disabled=!report.length||busy;$('phrase').disabled=busy;}
+function status(s){$('status').textContent=s;}
+$('phrase').onchange=()=>{$('target').textContent=$('phrase').value||'Свободная речь';};
+async function accept(blob){
+ const id=++epoch;pcm=null;report=[];buttons();status('Декодирую запись…');let ctx;
+ try{
+  if(blob.size>30*1024*1024)throw Error('Файл больше 30 МБ');
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
+  if(decoded.duration<.25||decoded.duration>20)throw Error('Нужна одна фраза длительностью 0,25–20 с');
+  const offline=new OfflineAudioContext(1,Math.ceil(decoded.duration*16000),16000);
+  const src=offline.createBufferSource();src.buffer=decoded;src.connect(offline.destination);src.start();
+  const rendered=await offline.startRendering();if(id!==epoch)return;
+  pcm=Float32Array.from(rendered.getChannelData(0));let sum=0;for(const x of pcm)sum+=x*x;
+  const db=20*Math.log10(Math.max(1e-9,Math.sqrt(sum/pcm.length)));
+  if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(blob);
+  $('player').src=objectUrl;$('player').hidden=false;clip=blob;
+  $('info').textContent=(pcm.length/16000).toFixed(2)+' с · RMS '+db.toFixed(1)+' дБFS · 16 кГц';
+  for(const k of ['sense','para']){$(k+'-text').textContent='—';$(k+'-meta').textContent='Готов к проверке';}
+  status('Запись готова. Нажми «Сравнить модели».');
+ }catch(e){if(id===epoch)status('Не удалось прочитать аудио: '+e.message);}
+ finally{if(ctx)await ctx.close().catch(()=>{});buttons();}
+}
+$('file').onchange=()=>{const f=$('file').files[0];if(f)accept(f);};
+$('record').onclick=async()=>{
+ if(busy||recorder)return;
+ $('record').disabled=true;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:{ideal:1},echoCancellation:true,noiseSuppression:false,autoGainControl:false}});
+  const r=new MediaRecorder(stream),parts=[];recorder=r;
+  r.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
+  r.onstop=()=>{clearTimeout(recordTimer);stream?.getTracks().forEach(t=>t.stop());stream=null;recorder=null;buttons();accept(new Blob(parts,{type:r.mimeType}));};
+  r.onerror=()=>{clearTimeout(recordTimer);stream?.getTracks().forEach(t=>t.stop());stream=null;recorder=null;buttons();status('Ошибка записи микрофона');};
+  r.start();recordTimer=setTimeout(()=>$('stop').click(),12000);status('Запись… произнеси одну фразу.');buttons();
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());stream=null;recorder=null;buttons();status('Микрофон недоступен: '+e.message);}
+};
+$('stop').onclick=()=>{if(recorder?.state==='recording')recorder.stop();};
+function normalize(s){return s.normalize('NFKC').replace(/[\p{P}\s]/gu,'');}
+async function decode(key,model,samples,id){
+ return new Promise((resolve,reject)=>{
+  let done=false,deadline=0;const started=performance.now();
+  const finish=(err,value)=>{if(done)return;done=true;clearTimeout(deadline);worker?.terminate();worker=null;abortRun=null;err?reject(err):resolve(value);};
+  const w=new Worker('worker.js');worker=w;abortRun=()=>finish(Error('Отменено'));
+  deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),300000);
+  w.onerror=e=>finish(Error(e.message||'Ошибка worker'));
+  w.onmessage=e=>{
+   if(id!==epoch){finish(Error('Отменено'));return;}
+   const m=e.data;
+   if(m.type==='status'){status(model.label+': '+m.text);return;}
+   if(m.type==='ready'){const loadMs=Math.round(performance.now()-started);const copy=Float32Array.from(samples);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
+   if(m.type==='result'){finish(null,m);return;}
+   if(m.type==='error')finish(Error(m.message));
+  };
+  w.postMessage({type:'init',model});
+ });
+}
+$('run').onclick=async()=>{
+ if(!pcm||busy)return;
+ const id=++epoch,expected=$('phrase').value,samples=pcm;busy=true;report=[];buttons();$('report').hidden=true;
+ try{
+  const res=await fetch('models.json',{cache:'no-store'});if(!res.ok)throw Error('Конфигурация моделей не опубликована');const models=await res.json();
+  for(const key of ['sense','para']){
+   if(id!==epoch)break;
+   const model=models[key];$(key+'-text').textContent='…';$(key+'-meta').textContent='Загрузка модели';
+   try{
+    const result=await decode(key,model,samples,id);if(id!==epoch)break;
+    const exact=expected?normalize(result.text)===normalize(expected):null;
+    $(key+'-text').textContent=result.text||'∅';
+    $(key+'-meta').textContent='Декодирование '+result.decodeMs+' мс · загрузка '+(result.loadMs/1000).toFixed(1)+' с'+(exact===null?'':exact?' · текст совпал':' · текст отличается');
+    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact});
+   }catch(e){if(id!==epoch)break;$(key+'-text').textContent='Ошибка';$(key+'-meta').textContent=e.message;report.push({engine:model.label,error:e.message});}
+  }
+  if(id===epoch)status('Сравнение закончено. Проверь текст, а не только скорость.');
+ }catch(e){status(e.message);}
+ finally{if(id===epoch){busy=false;buttons();$('report').textContent=JSON.stringify(report,null,2);}}
+};
+$('cancel').onclick=()=>{epoch++;abortRun?.();worker?.terminate();worker=null;busy=false;buttons();status('Отменено');};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(report,null,2));status('Результаты скопированы');}catch{$('report').hidden=false;}};
+window.addEventListener('pagehide',()=>{epoch++;worker?.terminate();stream?.getTracks().forEach(t=>t.stop());clearTimeout(recordTimer);if(objectUrl)URL.revokeObjectURL(objectUrl);});
+buttons();
