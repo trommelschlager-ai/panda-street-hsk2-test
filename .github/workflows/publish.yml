@@ -25,7 +25,7 @@ env:
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
   CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
-  PARA_CALL_REVISION: 6a52d0481c7b0db4253a51d101c4f840b51e554a
+  PARA_CALL_REVISION: 07479d21ae640b669aeb6d8b7a1755e722fb2469
 
 jobs:
   package:
@@ -674,7 +674,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48747476159")
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48748357590")
           test "$(jq -r .head_sha <<< "$run")" = "$PARA_CALL_REVISION"
           test "$(jq -r .conclusion <<< "$run")" = success
           test "$(git -C para-call-source rev-parse HEAD)" = "$PARA_CALL_REVISION"
@@ -861,7 +861,12 @@ jobs:
               page.locator('.pgc-answer:enabled').wait_for(timeout=30000)
               page.locator('.pgc-answer').click()
               page.locator('.pgc-active').wait_for(timeout=15000)
+              page.wait_for_function("document.querySelector('.pgc-zh')?.textContent.trim().length > 0",timeout=30000)
               page.locator('.pgc-settings').click()
+              # Approved artwork has an intermediate call-tools pane; legacy opens the dialog directly.
+              advanced=page.locator('.pgc-call-tool-advanced')
+              if advanced.is_visible(): advanced.click()
+              page.locator('.pgc-options[open]').wait_for(timeout=15000)
               toggle=page.locator('.pgc-speech-reserve-toggle')
               toggle.wait_for(timeout=15000)
               assert 'Paraformer' in toggle.inner_text(),toggle.inner_text()
