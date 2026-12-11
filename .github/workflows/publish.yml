@@ -25,6 +25,7 @@ env:
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
   CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
+  PARA_CALL_REVISION: 6a52d0481c7b0db4253a51d101c4f840b51e554a
 
 jobs:
   package:
@@ -54,7 +55,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v6" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v6" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/para-call-revision.txt" || true)" == "$PARA_CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -659,6 +660,55 @@ jobs:
         with:
           path: lab-source
           persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.revision.outputs.changed == 'true'
+        with:
+          repository: trommelschlager-ai/chinese-coach-pwa
+          ref: ${{ env.PARA_CALL_REVISION }}
+          path: para-call-source
+          persist-credentials: false
+      - name: Package isolated Paraformer call without replacing existing calls
+        if: steps.revision.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48747476159")
+          test "$(jq -r .head_sha <<< "$run")" = "$PARA_CALL_REVISION"
+          test "$(jq -r .conclusion <<< "$run")" = success
+          test "$(git -C para-call-source rev-parse HEAD)" = "$PARA_CALL_REVISION"
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('para-call-source')
+          root=Path('site/call-test-v591')
+          core=(source/'assets/panda-hsk2-preview-core-v1.mjs').read_text()
+          lines=core.splitlines(keepends=True)
+          matches=[i for i,line in enumerate(lines) if "navigator.serviceWorker.register('./sw.js" in line]
+          assert len(matches)==1
+          lines[matches[0]]='// Service worker disabled in isolated test.\n'
+          (root/'assets/panda-hsk2-preview-core-para-v6.mjs').write_text(''.join(lines))
+          (root/'assets/panda-ai-call-pilot-para-v6.mjs').write_bytes((source/'assets/panda-ai-call-pilot-v1.mjs').read_bytes())
+          (root/'assets/panda-call-paraformer-preview-v1.mjs').write_bytes((source/'assets/panda-call-paraformer-preview-v1.mjs').read_bytes())
+          html=(source/'panda-voice-pilot.html').read_text()
+          assert html.count('src="./assets/panda-hsk2-preview-core-v1.mjs?')==1
+          assert html.count('src="./assets/panda-ai-call-pilot-v1.mjs?')==1
+          html=html.replace('src="./assets/panda-hsk2-preview-core-v1.mjs?','src="./assets/panda-hsk2-preview-core-para-v6.mjs?')
+          html=html.replace('src="./assets/panda-ai-call-pilot-v1.mjs?','src="./assets/panda-ai-call-pilot-para-v6.mjs?')
+          for filename,query in [
+              ('family-para-v6.html','call=1&lesson=6&from=hsk1-course&tone=1&asr=para'),
+              ('greetings-para-v6.html','call=1&lesson=1&from=hsk1-first&tone=1&asr=para'),
+              ('profession-para-v6.html','call=1&lesson=2&from=hsk1-course&tone=1&asr=para'),
+              ('day-para-v6.html','call=1&practice=day&from=hsk2-lesson1&tone=1&asr=para')]:
+              boot="<script>history.replaceState(null,'',location.pathname+'?"+query+"&rev=para-v6');</script>"
+              (root/filename).write_text(html.replace('<head>','<head>'+boot,1))
+          PY
+          root=site/call-test-v591
+          printf '%s\n' "$PARA_CALL_REVISION" > "$root/para-call-revision.txt"
+          node --check "$root/assets/panda-hsk2-preview-core-para-v6.mjs"
+          node --check "$root/assets/panda-ai-call-pilot-para-v6.mjs"
+          node --check "$root/assets/panda-call-paraformer-preview-v1.mjs"
+          test "$(du -sb site | cut -f1)" -lt 1000000000
       - name: Package local-only Panda ASR Lab
         if: steps.revision.outputs.changed == 'true'
         shell: bash
@@ -746,7 +796,9 @@ jobs:
           set -euo pipefail
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
-          python3 -m http.server 8765 --bind 127.0.0.1 --directory site >/tmp/asr-lab-http.log 2>&1 &
+          mkdir -p /tmp/panda-asr-preview-http
+          ln -s "$PWD/site" /tmp/panda-asr-preview-http/panda-street-hsk2-test
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/panda-asr-preview-http >/tmp/asr-lab-http.log 2>&1 &
           server=$!
           trap 'kill "$server" || true' EXIT
           python3 - <<'PY'
@@ -758,7 +810,7 @@ jobs:
           with sync_playwright() as p:
               browser=p.chromium.launch(headless=True)
               page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
-              page.goto('http://127.0.0.1:8765/asr-lab/',wait_until='domcontentloaded')
+              page.goto('http://127.0.0.1:8765/panda-street-hsk2-test/asr-lab/',wait_until='domcontentloaded')
               page.wait_for_function("typeof segmentSpeech === 'function'")
               ranges=page.evaluate("""() => {const x=new Float32Array(48000);for(let i=3200;i<12800;i++)x[i]=.1*Math.sin(i*.05);for(let i=24000;i<35200;i++)x[i]=.1*Math.sin(i*.05);return segmentSpeech(x);}""")
               assert len(ranges)==2 and ranges[0]['end']<ranges[1]['start'],ranges
@@ -789,6 +841,34 @@ jobs:
               page.locator('#whole').check()
               full=run('para')
               assert len(full)==1 and full[0].get('warmHit') and full[0].get('whole',{}).get('text'),full
+              page.locator('#release').click()
+              # Actual call adapter, same-origin verified cache, two real course recordings.
+              results=page.evaluate("""async () => {
+                const root='/panda-street-hsk2-test/call-test-v591/assets/';
+                const {createPreviewParaformer}=await import(root+'panda-call-paraformer-preview-v1.mjs');
+                const session=createPreviewParaformer(()=>{});
+                try{
+                  const info=await session.prepare();
+                  const first=await session.transcribe(await (await fetch(root+'panda-go-call-hint-voice-20261210/b1-25.mp3')).blob());
+                  const second=await session.transcribe(await (await fetch(root+'panda-go-call-hint-voice-20261210/b2-03.mp3')).blob());
+                  return {info,first,second,ready:session.isReady()};
+                }finally{session.dispose();}
+              }""")
+              print('Integrated adapter',json.dumps(results,ensure_ascii=False))
+              assert results['info']['cacheHit'] and results['ready'] and results['first'].strip('。！')=='三口人' and results['second'].strip('。！')=='我家有三口人',results
+              # Actual call UI must expose the experimental model and retain the ordinary mode.
+              page.goto('http://127.0.0.1:8765/panda-street-hsk2-test/call-test-v591/family-para-v6.html',wait_until='domcontentloaded')
+              page.locator('.pgc-answer:enabled').wait_for(timeout=30000)
+              page.locator('.pgc-answer').click()
+              page.locator('.pgc-active').wait_for(timeout=15000)
+              page.locator('.pgc-settings').click()
+              toggle=page.locator('.pgc-speech-reserve-toggle')
+              toggle.wait_for(timeout=15000)
+              assert 'Paraformer' in toggle.inner_text(),toggle.inner_text()
+              toggle.click()
+              page.wait_for_function("document.querySelector('.pgc-speech-reserve-toggle').textContent.includes('Chrome')",timeout=120000)
+              assert 'Активен Paraformer' in page.locator('.pgc-speech-reserve-note').inner_text()
+              print('Integrated call mode enabled from verified cache.')
               browser.close()
           PY
       - uses: actions/upload-pages-artifact@v3
@@ -797,7 +877,7 @@ jobs:
           path: site
 
   deploy:
-    timeout-minutes: 10
+    timeout-minutes: 20
     needs: package
     if: needs.package.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -831,6 +911,9 @@ jobs:
           grep -Fq 'lesson=6&from=hsk1-course&tone=0&rev=592' /tmp/family-chrome-v592.html
           grep -Fq 'panda-hsk2-preview-core-chrome-v592.mjs' /tmp/family-chrome-v592.html
           test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/version.txt?run=$GITHUB_RUN_ID")" = "asr-lab-v6"
+          test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/call-test-v591/para-call-revision.txt?run=$GITHUB_RUN_ID")" = "$PARA_CALL_REVISION"
+          curl -fsSL --retry 4 "$TEST_ORIGIN/call-test-v591/family-para-v6.html?run=$GITHUB_RUN_ID" -o /tmp/family-para-v6.html
+          grep -Fq 'asr=para&rev=para-v6' /tmp/family-para-v6.html
           curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/models.json?run=$GITHUB_RUN_ID" | jq -e '.sense.revision and .para.revision'
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
