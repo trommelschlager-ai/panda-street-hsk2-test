@@ -69,7 +69,7 @@ function releaseModel(){
  const current=worker;worker=null;warmModel=null;
  current?.terminate();buttons();
 }
-$('release').onclick=()=>{releaseModel();status('Модель выгружена из оперативной памяти. Локальный кэш сохранён.');};
+$('release').onclick=()=>{releaseModel();status('Модель выгружена из оперативной памяти. Локальный кэш не удалён.');};
 async function decode(key,model,samples,id,compareWhole){
  return new Promise((resolve,reject)=>{
   let done=false,deadline=0,loadMs=0,cacheHit=false,cacheSaved=false,cursor=0,whole=null,phase='segments';
@@ -87,7 +87,7 @@ async function decode(key,model,samples,id,compareWhole){
   };
   abortRun=()=>finish(Error('Отменено'));
   const arm=ms=>{clearTimeout(deadline);deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),ms);};
-  const send=copy=>{arm(90000);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);};
+  const send=copy=>{arm(phase==='whole'?300000:90000);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);};
   const next=()=>{
    if(cursor<ranges.length){const range=ranges[cursor++];status(model.label+': фрагмент '+cursor+' / '+ranges.length);send(samples.slice(range.start,range.end));return;}
    if(compareWhole&&phase==='segments'){phase='whole';status(model.label+': дополнительная проверка целиком');send(Float32Array.from(samples));return;}
@@ -121,7 +121,7 @@ $('run').onclick=async()=>{
   const res=await fetch('models.json',{cache:'no-store'});if(!res.ok)throw Error('Конфигурация моделей не опубликована');const models=await res.json();
   for(const key of ($('engines').value==='both'?['sense','para']:[$('engines').value])){
    if(id!==epoch)break;
-   const model=models[key];$(key+'-text').textContent='…';$(key+'-meta').textContent='Загрузка модели';
+   const model=models[key];$(key+'-text').textContent='…';$(key+'-meta').textContent=warmModel?.identity===key+':'+model.packageHash?'Модель в памяти':'Загрузка модели';
    try{
     const result=await decode(key,model,samples,id,compareWhole);if(id!==epoch)break;
     const exact=expected?normalize(result.text)===normalize(expected):null;
