@@ -54,7 +54,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v1" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v2" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -667,33 +667,56 @@ jobs:
           mkdir -p site/asr-lab
           cp lab-source/asr-lab/index.html lab-source/asr-lab/lab.js lab-source/asr-lab/worker.js site/asr-lab/
           python3 - <<'PY'
-          import json, re, subprocess
+          import hashlib, json, re, subprocess, tarfile, tempfile
           from pathlib import Path
           root=Path('site/asr-lab')
           models={}
           sources={
-              'sense':('SenseVoice','k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-en-ja-ko-cantonese-sense-voice'),
-              'para':('Paraformer','k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-en-paraformer')
+              'sense':('SenseVoice','zh_en_ja_ko_cantonese-sense_voice_small','sense-voice.onnx','7f5ef4cec861cc6da6fbd98e8b4732e986aacd082604d41503700e325a4e4fdb','sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17','2365baeacb507f821a0c8120fcee3d484dba7a07','c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51'),
+              'para':('Paraformer','zh_en-paraformer_large','paraformer.onnx','b0b394b00e205d690640bd2f8aff341099aee01b4edd23ecdd8d0e3c2630c548','sherpa-onnx-paraformer-zh-2023-09-14','def027084691107096b5ebba69785756d63de6c5','f36a0433bcf096bd6d6f11b80a3ac8bed110bdca632fe0d731df8d1a84475945')
           }
-          for key,(label,repo) in sources.items():
-              meta=json.loads(subprocess.check_output(['curl','-fsSL','--retry','3','--max-time','60','https://huggingface.co/api/spaces/'+repo]))
-              rev=meta['sha']
-              assert re.fullmatch('[a-f0-9]{40}',rev),rev
-              base='https://huggingface.co/spaces/'+repo+'/resolve/'+rev+'/'
+          files=['sherpa-onnx-asr.js','sherpa-onnx-wasm-main-vad-asr.js','sherpa-onnx-wasm-main-vad-asr.wasm','sherpa-onnx-wasm-main-vad-asr.data']
+          def digest(data): return hashlib.sha256(data).hexdigest()
+          for key,(label,variant,model_file,archive_hash,repo,rev,model_hash) in sources.items():
               folder=root/key
               folder.mkdir()
-              files=['sherpa-onnx-asr.js','sherpa-onnx-wasm-main-vad-asr.js','sherpa-onnx-wasm-main-vad-asr.wasm']
-              siblings={x['rfilename'] for x in meta.get('siblings',[])}
-              assert all(x in siblings for x in files+['sherpa-onnx-wasm-main-vad-asr.data']), siblings
-              for name in files:
-                  subprocess.run(['curl','-fsSL','--retry','3','--max-time','180',base+name,'-o',str(folder/name)],check=True)
-              assert (folder/files[-1]).read_bytes()[:4]==b'\x00asm'
-              for name in files[:2]:
-                  assert (folder/name).stat().st_size>1000
-              models[key]={'key':key,'label':label,'revision':rev,'remote':base}
+              name='sherpa-onnx-wasm-simd-1.12.9-vad-asr-'+variant+'.tar.bz2'
+              url='https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.9/'+name
+              with tempfile.TemporaryDirectory() as tmp:
+                  archive=Path(tmp)/name
+                  subprocess.run(['curl','-fsSL','--retry','3','--max-time','240',url,'-o',str(archive)],check=True)
+                  assert digest(archive.read_bytes())==archive_hash, 'Unexpected official archive checksum'
+                  with tarfile.open(archive,'r:bz2') as tar:
+                      members={}
+                      for m in tar:
+                          filename=Path(m.name).name
+                          if m.isfile() and filename in files:
+                              assert filename not in members,filename
+                              members[filename]=tar.extractfile(m).read()
+                  assert set(members)==set(files),list(members)
+                  glue=members[files[1]].decode()
+                  assert 'getPreloadedPackage' in glue,'Runtime does not support preloaded data'
+                  data=members.pop(files[3])
+                  # Locate the model inside the official Emscripten data package.
+                  candidates=re.findall(r'\{[^{}]*"filename"\s*:\s*"/?'+re.escape(model_file)+r'"[^{}]*\}',glue)
+                  matches=[]
+                  for candidate in candidates:
+                      info=json.loads(candidate)
+                      a,b=info['start'],info['end']
+                      if 0<=a<b<=len(data) and digest(memoryview(data)[a:b])==model_hash: matches.append((a,b))
+                  assert len(set(matches))==1, 'Could not locate exact pinned ONNX bytes in official package'
+                  a,b=matches[0]
+                  assert a+len(data)-b<10*1024*1024,'Unexpected additional data size'
+                  for filename,contents in members.items(): (folder/filename).write_bytes(contents)
+                  (folder/'prefix.bin').write_bytes(data[:a])
+                  (folder/'suffix.bin').write_bytes(data[b:])
+                  assert members[files[2]][:4]==b'\x00asm'
+                  models[key]={'key':key,'label':label,'revision':rev,'runtime':'sherpa-onnx 1.12.9','remote':'https://huggingface.co/csukuangfj/'+repo+'/resolve/'+rev+'/model.int8.onnx','start':a,'end':b,'packageBytes':len(data),'packageHash':digest(data)}
+                  print(label,'model bytes',b-a,'small local data bytes',a+len(data)-b)
           (root/'models.json').write_text(json.dumps(models,ensure_ascii=False,indent=2))
           PY
-          printf '%s\n' asr-lab-v1 > site/asr-lab/version.txt
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.9/LICENSE -o site/asr-lab/sherpa-onnx-LICENSE.txt
+          printf '%s\n' asr-lab-v2 > site/asr-lab/version.txt
           node --check site/asr-lab/lab.js
           node --check site/asr-lab/worker.js
           test "$(du -sb site | cut -f1)" -lt 1000000000
@@ -766,7 +789,7 @@ jobs:
           curl --retry 4 --retry-delay 2 -fsS "$TEST_ORIGIN/call-test-v591/family-chrome-v592.html" -o /tmp/family-chrome-v592.html
           grep -Fq 'lesson=6&from=hsk1-course&tone=0&rev=592' /tmp/family-chrome-v592.html
           grep -Fq 'panda-hsk2-preview-core-chrome-v592.mjs' /tmp/family-chrome-v592.html
-          test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/version.txt?run=$GITHUB_RUN_ID")" = "asr-lab-v1"
+          test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/version.txt?run=$GITHUB_RUN_ID")" = "asr-lab-v2"
           curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/models.json?run=$GITHUB_RUN_ID" | jq -e '.sense.revision and .para.revision'
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
