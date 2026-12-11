@@ -54,7 +54,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v1" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -654,6 +654,74 @@ jobs:
           node --check "$root/assets/panda-hsk2-preview-core-chrome-v592.mjs"
           node --check "$root/assets/panda-ai-call-pilot-chrome-v592.mjs"
           test "$(du -sb site | cut -f1)" -lt 1000000000
+      - name: Package local-only Panda ASR Lab
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site/asr-lab
+          cp asr-lab/index.html asr-lab/lab.js asr-lab/worker.js site/asr-lab/
+          python3 - <<'PY'
+          import json, re, subprocess
+          from pathlib import Path
+          root=Path('site/asr-lab')
+          models={}
+          sources={
+              'sense':('SenseVoice','k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-en-ja-ko-cantonese-sense-voice'),
+              'para':('Paraformer','k2-fsa/web-assembly-vad-asr-sherpa-onnx-zh-en-paraformer')
+          }
+          for key,(label,repo) in sources.items():
+              meta=json.loads(subprocess.check_output(['curl','-fsSL','--retry','3','--max-time','60','https://huggingface.co/api/spaces/'+repo]))
+              rev=meta['sha']
+              assert re.fullmatch('[a-f0-9]{40}',rev),rev
+              base='https://huggingface.co/spaces/'+repo+'/resolve/'+rev+'/'
+              folder=root/key
+              folder.mkdir()
+              files=['sherpa-onnx-asr.js','sherpa-onnx-wasm-main-vad-asr.js','sherpa-onnx-wasm-main-vad-asr.wasm']
+              siblings={x['rfilename'] for x in meta.get('siblings',[])}
+              assert all(x in siblings for x in files+['sherpa-onnx-wasm-main-vad-asr.data']), siblings
+              for name in files:
+                  subprocess.run(['curl','-fsSL','--retry','3','--max-time','180',base+name,'-o',str(folder/name)],check=True)
+              assert (folder/files[-1]).read_bytes()[:4]==b'\x00asm'
+              for name in files[:2]:
+                  assert (folder/name).stat().st_size>1000
+              models[key]={'key':key,'label':label,'revision':rev,'remote':base}
+          (root/'models.json').write_text(json.dumps(models,ensure_ascii=False,indent=2))
+          PY
+          printf '%s\n' asr-lab-v1 > site/asr-lab/version.txt
+          node --check site/asr-lab/lab.js
+          node --check site/asr-lab/worker.js
+          test "$(du -sb site | cut -f1)" -lt 1000000000
+      - name: Verify both browser models with identical public audio before publication
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory site >/tmp/asr-lab-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          fixture=Path('call-test-592-source/assets/panda-go-call-hint-voice-20261210/b1-25.mp3').resolve()
+          assert fixture.is_file(), fixture
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True)
+              page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
+              page.goto('http://127.0.0.1:8765/asr-lab/',wait_until='domcontentloaded')
+              page.locator('#file').set_input_files(str(fixture))
+              page.locator('#run:enabled').wait_for(timeout=20000)
+              page.locator('#run').click()
+              page.wait_for_function("!document.querySelector('#cancel').disabled",timeout=10000)
+              page.wait_for_function("document.querySelector('#cancel').disabled",timeout=620000)
+              report=json.loads(page.locator('#report').text_content())
+              print(json.dumps(report,ensure_ascii=False,indent=2))
+              assert len(report)==2 and all('error' not in row and row.get('text') for row in report),report
+              browser.close()
+          PY
       - uses: actions/upload-pages-artifact@v3
         if: steps.revision.outputs.changed == 'true'
         with:
@@ -693,6 +761,8 @@ jobs:
           curl --retry 4 --retry-delay 2 -fsS "$TEST_ORIGIN/call-test-v591/family-chrome-v592.html" -o /tmp/family-chrome-v592.html
           grep -Fq 'lesson=6&from=hsk1-course&tone=0&rev=592' /tmp/family-chrome-v592.html
           grep -Fq 'panda-hsk2-preview-core-chrome-v592.mjs' /tmp/family-chrome-v592.html
+          test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/version.txt?run=$GITHUB_RUN_ID")" = "asr-lab-v1"
+          curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/models.json?run=$GITHUB_RUN_ID" | jq -e '.sense.revision and .para.revision'
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
           echo '9e0220631cddba7239e8155973cf7d153eceef05d99d6c59d20737f155db7a25  locked-incoming.webp' | sha256sum --check
