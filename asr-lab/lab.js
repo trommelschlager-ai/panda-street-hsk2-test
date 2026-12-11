@@ -39,11 +39,18 @@ $('record').onclick=async()=>{
 };
 $('stop').onclick=()=>{if(recorder?.state==='recording')recorder.stop();};
 function normalize(s){return s.normalize('NFKC').replace(/[\p{P}\s]/gu,'');}
+// Constant gain only, no clipping or invented speech. Both engines get identical PCM.
+function amplified(samples){
+ let sum=0,peak=0;for(const x of samples){sum+=x*x;peak=Math.max(peak,Math.abs(x));}
+ const rms=Math.sqrt(sum/samples.length);
+ const gain=rms>0&&peak>0?Math.max(1,Math.min(4,10**(-20/20)/rms,.95/peak)):1;
+ return {samples:Float32Array.from(samples,x=>x*gain),gainDb:20*Math.log10(gain)};
+}
 async function decode(key,model,samples,id){
  return new Promise((resolve,reject)=>{
-  let done=false,deadline=0;const started=performance.now();
+  let done=false,deadline=0,original=null;const started=performance.now(),boost=amplified(samples);
   const finish=(err,value)=>{if(done)return;done=true;clearTimeout(deadline);worker?.terminate();worker=null;abortRun=null;err?reject(err):resolve(value);};
-  const w=new Worker('worker.js?v=3');worker=w;abortRun=()=>finish(Error('Отменено'));
+  const w=new Worker('worker.js?v=4');worker=w;abortRun=()=>finish(Error('Отменено'));
   deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),600000);
   w.onerror=e=>finish(Error(e.message||'Ошибка worker'));
   w.onmessage=e=>{
@@ -51,7 +58,10 @@ async function decode(key,model,samples,id){
    const m=e.data;
    if(m.type==='status'){status(model.label+': '+m.text);return;}
    if(m.type==='ready'){const loadMs=Math.round(performance.now()-started);const copy=Float32Array.from(samples);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
-   if(m.type==='result'){finish(null,m);return;}
+   if(m.type==='result'){
+    if(!original){original=m;status(model.label+': проверка усиленной записи');const copy=boost.samples;w.postMessage({type:'decode',samples:copy,loadMs:m.loadMs},[copy.buffer]);return;}
+    finish(null,{...original,amplified:{text:m.text,decodeMs:m.decodeMs,gainDb:boost.gainDb}});return;
+   }
    if(m.type==='error')finish(Error(m.message));
   };
   w.postMessage({type:'init',model});
@@ -68,9 +78,9 @@ $('run').onclick=async()=>{
    try{
     const result=await decode(key,model,samples,id);if(id!==epoch)break;
     const exact=expected?normalize(result.text)===normalize(expected):null;
-    $(key+'-text').textContent=result.text||'∅';
-    $(key+'-meta').textContent='Декодирование '+result.decodeMs+' мс · загрузка '+(result.loadMs/1000).toFixed(1)+' с'+(exact===null?'':exact?' · текст совпал':' · текст отличается');
-    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact});
+    $(key+'-text').textContent='Оригинал: '+(result.text||'∅')+'\nУсиление: '+(result.amplified.text||'∅');
+    $(key+'-meta').textContent='Декодирование '+result.decodeMs+' мс · загрузка '+(result.loadMs/1000).toFixed(1)+' с'+(exact===null?'':exact?' · оригинал совпал':' · оригинал отличается')+' · усиление +'+result.amplified.gainDb.toFixed(1)+' дБ, '+result.amplified.decodeMs+' мс'+(expected?(normalize(result.amplified.text)===normalize(expected)?' · усиленный текст совпал':' · усиленный текст отличается'):'');
+    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact,amplified:{...result.amplified,exact:expected?normalize(result.amplified.text)===normalize(expected):null}});
    }catch(e){if(id!==epoch)break;$(key+'-text').textContent='Ошибка';$(key+'-meta').textContent=e.message;report.push({engine:model.label,error:e.message});}
   }
   if(id===epoch)status('Сравнение закончено. Проверь текст, а не только скорость.');
