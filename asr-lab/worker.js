@@ -84,7 +84,9 @@ self.onmessage=async({data})=>{
    if(!recognizer||!(data.samples instanceof Float32Array))throw Error('Model not ready');
    let s;const started=performance.now();
    try{s=recognizer.createStream();s.acceptWaveform(16000,data.samples);recognizer.decode(s);const result=recognizer.getResult(s);const text=String(result.text||'').replace(/<\|.*?\|>/g,'').trim();self.postMessage({type:'result',text,decodeMs:Math.round(performance.now()-started),loadMs:data.loadMs});}
-   finally{s?.free();recognizer.free();recognizer=null;}
+   finally{s?.free();}
+  }else if(data.type==='dispose'){
+   recognizer?.free();recognizer=null;self.close();
   }
  }catch(e){fail(e);}
 };
