@@ -25,7 +25,7 @@ env:
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
   CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
-  PARA_CALL_REVISION: 07479d21ae640b669aeb6d8b7a1755e722fb2469
+  PARA_CALL_REVISION: 82609fde37434c67143466e854b31e7e1875608b
 
 jobs:
   package:
@@ -674,7 +674,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48748357590")
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48752855150")
           test "$(jq -r .head_sha <<< "$run")" = "$PARA_CALL_REVISION"
           test "$(jq -r .conclusion <<< "$run")" = success
           test "$(git -C para-call-source rev-parse HEAD)" = "$PARA_CALL_REVISION"
@@ -870,10 +870,45 @@ jobs:
               toggle=page.locator('.pgc-speech-reserve-toggle')
               toggle.wait_for(timeout=15000)
               assert 'Paraformer' in toggle.inner_text(),toggle.inner_text()
-              toggle.click()
-              page.wait_for_function("document.querySelector('.pgc-speech-reserve-toggle').textContent.includes('Chrome')",timeout=120000)
-              assert 'Активен Paraformer' in page.locator('.pgc-speech-reserve-note').inner_text()
-              print('Integrated call mode enabled from verified cache.')
+              # Do not enable manually: first microphone consent must select Paraformer by default.
+              page.locator('.pgc-handsfree').uncheck()
+              page.locator('.pgc-options .pgc-close').click()
+              page.evaluate("""() => {
+                window.__qaCaptures=0;
+                const native=MediaStreamTrack.prototype.stop;
+                navigator.mediaDevices.getUserMedia=async () => {
+                  window.__qaCaptures++;
+                  const ctx=new AudioContext();
+                  await ctx.resume();
+                  const audio=await (await fetch('/panda-street-hsk2-test/call-test-v591/assets/panda-go-call-hint-voice-20261210/b1-25.mp3')).arrayBuffer();
+                  const buffer=await ctx.decodeAudioData(audio);
+                  const dest=ctx.createMediaStreamDestination(),src=ctx.createBufferSource();
+                  src.buffer=buffer;src.connect(dest);src.start(ctx.currentTime+.35);
+                  const track=dest.stream.getAudioTracks()[0];
+                  track.stop=()=>{native.call(track);ctx.close().catch(()=>{});};
+                  return dest.stream;
+                };
+              }""")
+              page.locator('.pgc-speak:enabled').wait_for(timeout=30000)
+              page.locator('.pgc-speak').click()
+              page.locator('#speech-dialog[open]').wait_for(timeout=10000)
+              page.locator('#speech-allow').click()
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.reserve()==='on'",timeout=120000)
+              assert page.evaluate("window.__qaCaptures")==0
+              page.locator('.pgc-speak:enabled').click()
+              page.wait_for_function("window.__qaCaptures===1",timeout=15000)
+              page.wait_for_timeout(3000)
+              if page.evaluate("window.PandaApprovedBridge337.snapshot().active"):
+                  page.locator('.pgc-speak').click()
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.speechDraft()?.text",timeout=120000)
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.status==='measured'",timeout=30000)
+              draft=page.evaluate("window.PandaApprovedBridge337.callPilot.speechDraft()")
+              assert draft['text'].strip('。！')=='三口人',draft
+              page.locator('.pgc-voice-confirm').click()
+              page.locator('path.pgc-tone-compare-voice').first.wait_for(state='attached',timeout=30000)
+              tone=page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
+              print('Integrated learner tone',json.dumps({'status':tone['status'],'phrase':tone.get('phrase'),'pitch':len(tone.get('pitch',[])),'bluePaths':page.locator('path.pgc-tone-compare-voice').count(),'captureCount':page.evaluate('window.__qaCaptures')},ensure_ascii=False))
+              assert page.evaluate('window.__qaCaptures')==1
               browser.close()
           PY
       - uses: actions/upload-pages-artifact@v3
