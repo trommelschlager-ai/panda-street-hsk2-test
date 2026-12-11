@@ -25,7 +25,7 @@ env:
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
   CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
-  PARA_CALL_REVISION: 1b65f248a3a7b70d6d717f0d55a42041e88c80ca
+  PARA_CALL_REVISION: abb68d7d3912588ac4b0dabcc9f40976c69fc13e
 
 jobs:
   package:
@@ -674,7 +674,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48762195388")
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48768607168")
           test "$(jq -r .head_sha <<< "$run")" = "$PARA_CALL_REVISION"
           test "$(jq -r .conclusion <<< "$run")" = success
           test "$(git -C para-call-source rev-parse HEAD)" = "$PARA_CALL_REVISION"
@@ -687,7 +687,12 @@ jobs:
           matches=[i for i,line in enumerate(lines) if "navigator.serviceWorker.register('./sw.js" in line]
           assert len(matches)==1
           lines[matches[0]]='// Service worker disabled in isolated test.\n'
-          (root/'assets/panda-hsk2-preview-core-para-v6.mjs').write_text(''.join(lines))
+          core=''.join(lines).replace('./panda-ai-call-tone-capture-v1.mjs?v=quiet-mic-1','./panda-ai-call-tone-capture-para-v9.mjs')
+          (root/'assets/panda-hsk2-preview-core-para-v6.mjs').write_text(core)
+          capture=(source/'assets/panda-ai-call-tone-capture-v1.mjs').read_text().replace('./panda-ai-call-tone-targets-v1.mjs?v=5','./panda-ai-call-tone-targets-para-v9.mjs').replace('./panda-ai-call-tone-worker-v1.mjs?v=6','./panda-ai-call-tone-worker-para-v9.mjs')
+          (root/'assets/panda-ai-call-tone-capture-para-v9.mjs').write_text(capture)
+          toneWorker=(source/'assets/panda-ai-call-tone-worker-v1.mjs').read_text().replace('./panda-ai-call-tone-targets-v1.mjs?v=5','./panda-ai-call-tone-targets-para-v9.mjs')
+          (root/'assets/panda-ai-call-tone-worker-para-v9.mjs').write_text(toneWorker)
           ui=(source/'assets/panda-ai-call-pilot-v1.mjs').read_text()
           ui=ui.replace('./panda-ai-call-tone-targets-v1.mjs?v=4','./panda-ai-call-tone-targets-para-v9.mjs')
           (root/'assets/panda-ai-call-pilot-para-v6.mjs').write_text(ui)
