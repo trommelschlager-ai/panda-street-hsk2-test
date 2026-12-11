@@ -1,0 +1,80 @@
+name: Final V9 Non-Stop on published preview
+on:
+  push:
+    branches: [verify/paraformer-v9-nonstop]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install browser
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Verify published revision
+        run: |
+          set -euo pipefail
+          origin=https://trommelschlager-ai.github.io/panda-street-hsk2-test
+          for attempt in {1..40}; do
+            if [[ "$(curl -fsSL --max-time 10 "$origin/call-test-v591/para-call-revision.txt?qa=$GITHUB_RUN_ID-$attempt" || true)" == abb68d7d3912588ac4b0dabcc9f40976c69fc13e ]]; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Run two actual recorded utterances with automatic handoff
+        run: |
+          python3 - <<'PY'
+          import json
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser=p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'])
+              page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
+              page.goto('https://trommelschlager-ai.github.io/panda-street-hsk2-test/call-test-v591/family-para-v6.html?v=9',wait_until='domcontentloaded')
+              page.locator('.pgc-answer:enabled').click(timeout=30000)
+              page.wait_for_function("window.PandaApprovedBridge337?.callPilot?.snapshot().connected && !window.PandaApprovedBridge337.callPilot.snapshot().voiceBusy",timeout=30000)
+              assert page.locator('.pgc-handsfree').is_checked()
+              page.evaluate("""() => {
+                window.__qaCaptures=[];
+                const native=MediaStreamTrack.prototype.stop;
+                navigator.mediaDevices.getUserMedia=async () => {
+                  const pilot=window.PandaApprovedBridge337.callPilot;
+                  window.__qaCaptures.push({busy:pilot.snapshot().voiceBusy,turn:pilot.submittedTurns(),draft:!!pilot.speechDraft(),tone:pilot.tone()?.status});
+                  const ctx=new AudioContext();
+                  await ctx.resume();
+                  const name=window.__qaCaptures.length===1?'b1-25.mp3':'b2-03.mp3';
+                  const audio=await (await fetch('./assets/panda-go-call-hint-voice-20261210/'+name)).arrayBuffer();
+                  const buffer=await ctx.decodeAudioData(audio);
+                  const dest=ctx.createMediaStreamDestination(),src=ctx.createBufferSource();
+                  src.buffer=buffer;src.connect(dest);src.start(ctx.currentTime+.35);
+                  const track=dest.stream.getAudioTracks()[0];
+                  track.stop=()=>{native.call(track);ctx.close().catch(()=>{});};
+                  return dest.stream;
+                };
+              }""")
+              page.locator('.pgc-speak:enabled').click()
+              page.locator('#speech-dialog[open]').wait_for(timeout=15000)
+              page.locator('#speech-allow').click()
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.reserve()==='on'",timeout=600000)
+              assert page.evaluate('window.__qaCaptures.length')==0
+              page.locator('.pgc-speak:enabled').click()
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.speechDraft()?.text",timeout=120000)
+              page.locator('path.pgc-tone-compare-voice').first.wait_for(state='attached',timeout=30000)
+              assert page.locator('path.pgc-tone-compare-guide').count()>0
+              assert page.evaluate("window.PandaApprovedBridge337.callPilot.speechDraft().text").strip('。！')=='三口人'
+              page.wait_for_timeout(1500)
+              assert page.evaluate('window.__qaCaptures.length')==1, 'Unexpected recording before confirmation'
+              page.locator('.pgc-voice-confirm').click()
+              # No second manual microphone click: Non-Stop must arm the next recording.
+              page.wait_for_function("window.__qaCaptures.length===2",timeout=60000)
+              captures=page.evaluate('window.__qaCaptures')
+              assert not captures[1]['busy'] and not captures[1]['draft'] and captures[1]['turn']>captures[0]['turn'],captures
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.speechDraft()?.text",timeout=120000)
+              second=page.evaluate("window.PandaApprovedBridge337.callPilot.speechDraft().text")
+              assert second.strip('。！')=='我家有三口人',second
+              page.locator('path.pgc-tone-compare-voice').first.wait_for(state='attached',timeout=30000)
+              page.wait_for_timeout(1500)
+              assert page.evaluate('window.__qaCaptures.length')==2, 'Unexpected recording before second confirmation'
+              print('Non-Stop passed:',json.dumps({'captures':captures,'second':second,'bluePaths':page.locator('path.pgc-tone-compare-voice').count()},ensure_ascii=False))
+              browser.close()
+          PY
