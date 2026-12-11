@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let recorder=null,stream=null,recordTimer=0,clip=null,pcm=null,objectUrl=null,busy=false,epoch=0,worker=null,abortRun=null,report=[];
-function buttons(){const recording=!!recorder;$('record').disabled=recording||busy;$('stop').disabled=!recording;$('file').disabled=recording||busy;$('run').disabled=recording||busy||!pcm;$('cancel').disabled=!busy;$('copy').disabled=!report.length||busy;$('save').disabled=!clip;$('engines').disabled=busy;$('phrase').disabled=busy;}
+let recorder=null,stream=null,recordTimer=0,clip=null,pcm=null,objectUrl=null,busy=false,epoch=0,worker=null,abortRun=null,report=[],warmModel=null;
+function buttons(){const recording=!!recorder;$('record').disabled=recording||busy;$('stop').disabled=!recording;$('file').disabled=recording||busy;$('run').disabled=recording||busy||!pcm;$('cancel').disabled=!busy;$('copy').disabled=!report.length||busy;$('save').disabled=!clip;$('engines').disabled=busy;$('phrase').disabled=busy;$('whole').disabled=busy;$('release').disabled=busy||!warmModel;}
 function status(s){$('status').textContent=s;}
 $('phrase').onchange=()=>{$('target').textContent=$('phrase').value||'Свободная речь';};
 async function accept(blob){
@@ -48,7 +48,7 @@ function amplified(samples){
 }
 // Energy gate: conservative pauses only. No phonetic guesses, no target input.
 function segmentSpeech(samples){
- const frame=320,pause=15,pad=1600,levels=[];
+ const frame=320,pause=22,pad=3200,levels=[];
  for(let i=0;i<samples.length;i+=frame){let sum=0;const end=Math.min(i+frame,samples.length);for(let j=i;j<end;j++)sum+=samples[j]*samples[j];levels.push(Math.sqrt(sum/(end-i)));}
  const sorted=levels.slice().sort((a,b)=>a-b);
  const floor=sorted[Math.floor(sorted.length*.2)]||0,peak=sorted[sorted.length-1]||0;
@@ -65,51 +65,78 @@ function segmentSpeech(samples){
  if(!ranges.length||ranges.length>12)return [{start:0,end:samples.length}];
  return ranges;
 }
-async function decode(key,model,samples,id){
+function releaseModel(){
+ const current=worker;worker=null;warmModel=null;
+ current?.terminate();buttons();
+}
+$('release').onclick=()=>{releaseModel();status('Модель выгружена из оперативной памяти. Локальный кэш сохранён.');};
+async function decode(key,model,samples,id,compareWhole){
  return new Promise((resolve,reject)=>{
-  let done=false,deadline=0,original=null,loadMs=0,cacheHit=false,cacheSaved=false,cursor=0;const started=performance.now(),ranges=segmentSpeech(samples),parts=[];
-  const finish=(err,value)=>{if(done)return;done=true;clearTimeout(deadline);worker?.terminate();worker=null;abortRun=null;err?reject(err):resolve(value);};
-  const w=new Worker('worker.js?v=5');worker=w;abortRun=()=>finish(Error('Отменено'));
-  deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),600000);
+  let done=false,deadline=0,loadMs=0,cacheHit=false,cacheSaved=false,cursor=0,whole=null,phase='segments';
+  const started=performance.now(),ranges=segmentSpeech(samples),parts=[];
+  const identity=key+':'+model.packageHash;
+  const warmHit=!!worker&&warmModel?.identity===identity;
+  if(!warmHit)releaseModel();
+  const w=warmHit?worker:new Worker('worker.js?v=6');worker=w;
+  const finish=(err,value)=>{
+   if(done)return;done=true;clearTimeout(deadline);abortRun=null;
+   if(err){if(worker===w)releaseModel();reject(err);return;}
+   w.onmessage=null;
+   w.onerror=()=>{if(worker===w){releaseModel();status('Модель выгружена после ошибки. Следующая проверка восстановит её из кэша.');}};
+   resolve(value);
+  };
+  abortRun=()=>finish(Error('Отменено'));
+  const arm=ms=>{clearTimeout(deadline);deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),ms);};
+  const send=copy=>{arm(90000);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);};
+  const next=()=>{
+   if(cursor<ranges.length){const range=ranges[cursor++];status(model.label+': фрагмент '+cursor+' / '+ranges.length);send(samples.slice(range.start,range.end));return;}
+   if(compareWhole&&phase==='segments'){phase='whole';status(model.label+': дополнительная проверка целиком');send(Float32Array.from(samples));return;}
+   const segmented={text:parts.map(p=>p.text).join(' '),decodeMs:parts.reduce((n,p)=>n+p.decodeMs,0),parts};
+   finish(null,{text:segmented.text,decodeMs:segmented.decodeMs,loadMs,cacheHit,cacheSaved,warmHit,segmented,whole});
+  };
   w.onerror=e=>finish(Error(e.message||'Ошибка worker'));
   w.onmessage=e=>{
    if(id!==epoch){finish(Error('Отменено'));return;}
    const m=e.data;
    if(m.type==='status'){status(model.label+': '+m.text);return;}
-   if(m.type==='ready'){loadMs=Math.round(performance.now()-started);cacheHit=!!m.cacheHit;cacheSaved=!!m.cacheSaved;const copy=Float32Array.from(samples);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
+   if(m.type==='ready'){
+    loadMs=Math.round(performance.now()-started);cacheHit=!!m.cacheHit;cacheSaved=!!m.cacheSaved;
+    warmModel={identity,cacheHit,cacheSaved};next();return;
+   }
    if(m.type==='result'){
-    if(!original)original=m;
-    else {const range=ranges[cursor-1];parts.push({start:range.start/16000,end:range.end/16000,text:m.text,decodeMs:m.decodeMs});}
-    if(cursor<ranges.length){const range=ranges[cursor++];status(model.label+': фрагмент '+cursor+' / '+ranges.length);const copy=samples.slice(range.start,range.end);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
-    finish(null,{...original,cacheHit,cacheSaved,segmented:{text:parts.map(p=>p.text).join(' '),decodeMs:parts.reduce((n,p)=>n+p.decodeMs,0),parts}});return;
+    if(phase==='whole')whole={text:m.text,decodeMs:m.decodeMs};
+    else{const range=ranges[cursor-1];parts.push({start:range.start/16000,end:range.end/16000,text:m.text,decodeMs:m.decodeMs});}
+    next();return;
    }
    if(m.type==='error')finish(Error(m.message));
   };
-  w.postMessage({type:'init',model});
+  if(warmHit){cacheHit=warmModel.cacheHit;cacheSaved=warmModel.cacheSaved;loadMs=0;next();}
+  else{arm(600000);w.postMessage({type:'init',model});}
  });
 }
 $('run').onclick=async()=>{
  if(!pcm||busy)return;
- const id=++epoch,expected=$('phrase').value,samples=pcm;busy=true;report=[];buttons();$('report').hidden=true;
+ const id=++epoch,expected=$('phrase').value,samples=pcm,compareWhole=$('whole').checked;busy=true;report=[];buttons();$('report').hidden=true;
  try{
   const res=await fetch('models.json',{cache:'no-store'});if(!res.ok)throw Error('Конфигурация моделей не опубликована');const models=await res.json();
   for(const key of ($('engines').value==='both'?['sense','para']:[$('engines').value])){
    if(id!==epoch)break;
    const model=models[key];$(key+'-text').textContent='…';$(key+'-meta').textContent='Загрузка модели';
    try{
-    const result=await decode(key,model,samples,id);if(id!==epoch)break;
+    const result=await decode(key,model,samples,id,compareWhole);if(id!==epoch)break;
     const exact=expected?normalize(result.text)===normalize(expected):null;
-    $(key+'-text').textContent='Целиком: '+(result.text||'∅')+'\nПо паузам: '+(result.segmented.text||'∅');
-    $(key+'-meta').textContent='Целиком '+result.decodeMs+' мс · по паузам '+result.segmented.decodeMs+' мс ('+result.segmented.parts.length+' фрагм.) · загрузка '+(result.loadMs/1000).toFixed(1)+' с · '+(result.cacheHit?'из кэша':result.cacheSaved?'кэш сохранён':'без кэша')+(exact===null?'':exact?' · текст совпал':' · текст отличается')+'\n'+result.segmented.parts.map((p,i)=>(i+1)+'. '+p.start.toFixed(2)+'–'+p.end.toFixed(2)+' с: '+p.text+' ('+p.decodeMs+' мс)').join('\n');
-    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact,cacheHit:result.cacheHit,cacheSaved:result.cacheSaved,segmented:{...result.segmented,exact:expected?normalize(result.segmented.text)===normalize(expected):null}});
+    $(key+'-text').textContent='По паузам: '+(result.text||'∅')+(result.whole?'\nЦеликом: '+(result.whole.text||'∅'):'');
+    const source=result.warmHit?'в оперативной памяти':result.cacheHit?'из кэша':result.cacheSaved?'кэш сохранён':'без кэша';
+    $(key+'-meta').textContent='По паузам '+result.decodeMs+' мс ('+result.segmented.parts.length+' фрагм.) · загрузка '+(result.loadMs/1000).toFixed(1)+' с · '+source+(exact===null?'':exact?' · текст совпал':' · текст отличается')+(result.whole?' · целиком '+result.whole.decodeMs+' мс':'')+'\n'+result.segmented.parts.map((p,i)=>(i+1)+'. '+p.start.toFixed(2)+'–'+p.end.toFixed(2)+' с: '+p.text+' ('+p.decodeMs+' мс)').join('\n');
+    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact,cacheHit:result.cacheHit,cacheSaved:result.cacheSaved,warmHit:result.warmHit,segmented:{...result.segmented,exact},whole:result.whole});
    }catch(e){if(id!==epoch)break;$(key+'-text').textContent='Ошибка';$(key+'-meta').textContent=e.message;report.push({engine:model.label,error:e.message});}
   }
   if(id===epoch)status('Сравнение закончено. Проверь текст, а не только скорость.');
  }catch(e){status(e.message);}
  finally{if(id===epoch){busy=false;buttons();$('report').textContent=JSON.stringify(report,null,2);}}
 };
-$('cancel').onclick=()=>{epoch++;abortRun?.();worker?.terminate();worker=null;busy=false;buttons();status('Отменено');};
+$('cancel').onclick=()=>{epoch++;abortRun?.();releaseModel();busy=false;buttons();status('Отменено');};
 $('save').onclick=()=>{if(!clip)return;const a=document.createElement('a');a.href=objectUrl;a.download='panda-recording.'+(clip.type.includes('mp4')?'m4a':clip.type.includes('webm')?'webm':clip.type.includes('wav')?'wav':'audio');a.click();};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(report,null,2));status('Результаты скопированы');}catch{$('report').hidden=false;}};
-window.addEventListener('pagehide',()=>{epoch++;worker?.terminate();stream?.getTracks().forEach(t=>t.stop());clearTimeout(recordTimer);if(objectUrl)URL.revokeObjectURL(objectUrl);});
+window.addEventListener('pagehide',()=>{epoch++;releaseModel();stream?.getTracks().forEach(t=>t.stop());clearTimeout(recordTimer);if(objectUrl)URL.revokeObjectURL(objectUrl);});
 buttons();
