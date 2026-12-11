@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Panda ASR Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101921;color:#f4f3ec;font:16px/1.5 system-ui,sans-serif}main{max-width:620px;margin:auto;padding:20px 16px 36px}h1{font-size:25px;margin:0}p{margin:8px 0 14px}small,.muted{color:#b7c4ca}label{display:block;margin:12px 0 5px}select,input,button{font:inherit}button,select,.file{min-height:45px;padding:10px 14px;border:1px solid #78848c;border-radius:13px;background:#1b2c36;color:#fff}button{cursor:pointer;font-weight:700}button:disabled{opacity:.5;cursor:not-allowed}#record{background:#174e3c;border-color:#55b58d}#run{background:#754070;border-color:#d48bc5}#stop{background:#683846}section{border:1px solid #44525c;border-radius:17px;padding:14px;margin-top:14px}.target{font-size:36px;text-align:center;font-weight:650;margin:12px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions>*{flex:1}.results{display:grid;grid-template-columns:1fr 1fr;gap:8px}.results article{min-width:0;background:#192732;border-radius:12px;padding:12px}.heard{font-size:25px;overflow-wrap:anywhere;min-height:44px;color:#c8e8ff}.metrics{font-size:12px;color:#becad2}audio{width:100%;margin-top:12px}#status{min-height:24px}input[type=file]{max-width:100%;color:#ddd}h2{font-size:17px;margin:0 0 8px}details{margin-top:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}a{color:#a6d8ff}@media(max-width:350px){.results{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>🐼 Panda ASR Lab</h1><p class="muted">Одна запись · два китайских движка · без угадывания ответа</p>
+<section><label for="phrase">Тестовая фраза (только для сравнения)</label><select id="phrase"><option>三口人</option><option>我是老师</option><option>我早上学习中文</option><option>你好</option><option>早上好</option><option value="">Свободная речь</option></select><div class="target" id="target">三口人</div>
+<div class="actions"><button id="record">🎙 Записать</button><button id="stop" disabled>Стоп</button></div>
+<label for="file">Или открой аудиофайл</label><input id="file" type="file" accept="audio/*,.wav,.m4a">
+<audio id="player" controls hidden></audio><p id="info" class="muted">Запиши одну фразу.</p>
+<div class="actions"><button id="run" disabled>Сравнить модели</button><button id="cancel" disabled>Отмена</button></div>
+<p id="status" role="status" aria-live="polite"></p></section>
+<section><h2>Результаты</h2><div class="results">
+<article><strong>SenseVoice</strong><div class="heard" id="sense-text">—</div><div class="metrics" id="sense-meta">Нет результата</div></article>
+<article><strong>Paraformer</strong><div class="heard" id="para-text">—</div><div class="metrics" id="para-meta">Нет результата</div></article></div>
+<button id="copy" style="margin-top:12px" disabled>Копировать результаты</button><pre id="report" hidden></pre></section>
+<details><summary>Как это работает</summary><p>Аудио декодируется в моно PCM 16 кГц. Обе модели получают копии одних и тех же отсчётов. Модели запускаются по очереди, чтобы снизить расход памяти. Скачивание модели может потребовать сотни мегабайт и интернет; отдельно показываются загрузка и декодирование. Аудио не отправляется на сервер этим кодом. Не закрывай страницу во время сравнения.</p><p>Браузерные ONNX-версии отличаются от Python-моделей первого теста. Оценка текста не является оценкой тонов.</p></details>
+<p><small>Изолированный эксперимент. Не меняет уроки Panda Go или Panda Street.</small></p>
+<script src="lab.js" defer></script></main></body></html>
