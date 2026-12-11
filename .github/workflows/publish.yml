@@ -25,7 +25,7 @@ env:
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
   CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
-  PARA_CALL_REVISION: b9b446e974afe499139ee51abc9c6703cfee6299
+  PARA_CALL_REVISION: 6a5a50459c73d802dd5198e1478bc5055a052c7c
 
 jobs:
   package:
@@ -674,7 +674,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48754617422")
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48760566417")
           test "$(jq -r .head_sha <<< "$run")" = "$PARA_CALL_REVISION"
           test "$(jq -r .conclusion <<< "$run")" = success
           test "$(git -C para-call-source rev-parse HEAD)" = "$PARA_CALL_REVISION"
@@ -905,7 +905,15 @@ jobs:
               page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.status==='measured'",timeout=30000)
               draft=page.evaluate("window.PandaApprovedBridge337.callPilot.speechDraft()")
               assert draft['text'].strip('。！')=='三口人',draft
+              # Both guide and real learner curves must appear BEFORE the transcript is confirmed.
+              page.locator('path.pgc-tone-compare-voice').first.wait_for(state='attached',timeout=30000)
+              assert page.locator('path.pgc-tone-compare-guide').count()>0
+              assert page.locator('path.pgc-tone-compare-error').count()==0
+              assert 'без оценки' in page.locator('.pgc-tone-summary').inner_text()
+              assert page.locator('.pgc-voice-confirm').is_visible()
+              print('Immediate green/blue comparison visible before confirmation.')
               page.locator('.pgc-voice-confirm').click()
+              page.wait_for_function("window.PandaApprovedBridge337.callPilot.tone()?.phrase==='三口人' && window.PandaApprovedBridge337.callPilot.tone()?.status==='measured'",timeout=30000)
               page.locator('path.pgc-tone-compare-voice').first.wait_for(state='attached',timeout=30000)
               tone=page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
               print('Integrated learner tone',json.dumps({'status':tone['status'],'phrase':tone.get('phrase'),'pitch':len(tone.get('pitch',[])),'bluePaths':page.locator('path.pgc-tone-compare-voice').count(),'captureCount':page.evaluate('window.__qaCaptures')},ensure_ascii=False))
