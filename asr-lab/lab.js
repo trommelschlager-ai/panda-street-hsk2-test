@@ -46,21 +46,42 @@ function amplified(samples){
  const gain=rms>0&&peak>0?Math.max(1,Math.min(4,10**(-20/20)/rms,.95/peak)):1;
  return {samples:Float32Array.from(samples,x=>x*gain),gainDb:20*Math.log10(gain)};
 }
+// Energy gate: conservative pauses only. No phonetic guesses, no target input.
+function segmentSpeech(samples){
+ const frame=320,pause=15,pad=1600,levels=[];
+ for(let i=0;i<samples.length;i+=frame){let sum=0;const end=Math.min(i+frame,samples.length);for(let j=i;j<end;j++)sum+=samples[j]*samples[j];levels.push(Math.sqrt(sum/(end-i)));}
+ const sorted=levels.slice().sort((a,b)=>a-b);
+ const floor=sorted[Math.floor(sorted.length*.2)]||0,peak=sorted[sorted.length-1]||0;
+ const threshold=Math.max(.002,Math.min(.04,peak*.16,Math.max(floor*2.8,peak*.055)));
+ let first=-1,last=-1;const ranges=[];
+ const push=()=>{if(first>=0&&last-first>=4)ranges.push({start:Math.max(0,first*frame-pad),end:Math.min(samples.length,(last+1)*frame+pad)});};
+ for(let i=0;i<levels.length;i++){
+  if(levels[i]<threshold)continue;
+  if(first>=0&&i-last>pause){push();first=-1;}
+  if(first<0)first=i;last=i;
+ }
+ push();
+ // Preserve all input when evidence for safe segmentation is insufficient.
+ if(!ranges.length||ranges.length>12)return [{start:0,end:samples.length}];
+ return ranges;
+}
 async function decode(key,model,samples,id){
  return new Promise((resolve,reject)=>{
-  let done=false,deadline=0,original=null;const started=performance.now(),boost=amplified(samples);
+  let done=false,deadline=0,original=null,loadMs=0,cacheHit=false,cacheSaved=false,cursor=0;const started=performance.now(),ranges=segmentSpeech(samples),parts=[];
   const finish=(err,value)=>{if(done)return;done=true;clearTimeout(deadline);worker?.terminate();worker=null;abortRun=null;err?reject(err):resolve(value);};
-  const w=new Worker('worker.js?v=4');worker=w;abortRun=()=>finish(Error('Отменено'));
+  const w=new Worker('worker.js?v=5');worker=w;abortRun=()=>finish(Error('Отменено'));
   deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),600000);
   w.onerror=e=>finish(Error(e.message||'Ошибка worker'));
   w.onmessage=e=>{
    if(id!==epoch){finish(Error('Отменено'));return;}
    const m=e.data;
    if(m.type==='status'){status(model.label+': '+m.text);return;}
-   if(m.type==='ready'){const loadMs=Math.round(performance.now()-started);const copy=Float32Array.from(samples);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
+   if(m.type==='ready'){loadMs=Math.round(performance.now()-started);cacheHit=!!m.cacheHit;cacheSaved=!!m.cacheSaved;const copy=Float32Array.from(samples);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
    if(m.type==='result'){
-    if(!original){original=m;status(model.label+': проверка усиленной записи');const copy=boost.samples;w.postMessage({type:'decode',samples:copy,loadMs:m.loadMs},[copy.buffer]);return;}
-    finish(null,{...original,amplified:{text:m.text,decodeMs:m.decodeMs,gainDb:boost.gainDb}});return;
+    if(!original)original=m;
+    else {const range=ranges[cursor-1];parts.push({start:range.start/16000,end:range.end/16000,text:m.text,decodeMs:m.decodeMs});}
+    if(cursor<ranges.length){const range=ranges[cursor++];status(model.label+': фрагмент '+cursor+' / '+ranges.length);const copy=samples.slice(range.start,range.end);w.postMessage({type:'decode',samples:copy,loadMs},[copy.buffer]);return;}
+    finish(null,{...original,cacheHit,cacheSaved,segmented:{text:parts.map(p=>p.text).join(' '),decodeMs:parts.reduce((n,p)=>n+p.decodeMs,0),parts}});return;
    }
    if(m.type==='error')finish(Error(m.message));
   };
@@ -78,9 +99,9 @@ $('run').onclick=async()=>{
    try{
     const result=await decode(key,model,samples,id);if(id!==epoch)break;
     const exact=expected?normalize(result.text)===normalize(expected):null;
-    $(key+'-text').textContent='Оригинал: '+(result.text||'∅')+'\nУсиление: '+(result.amplified.text||'∅');
-    $(key+'-meta').textContent='Декодирование '+result.decodeMs+' мс · загрузка '+(result.loadMs/1000).toFixed(1)+' с'+(exact===null?'':exact?' · оригинал совпал':' · оригинал отличается')+' · усиление +'+result.amplified.gainDb.toFixed(1)+' дБ, '+result.amplified.decodeMs+' мс'+(expected?(normalize(result.amplified.text)===normalize(expected)?' · усиленный текст совпал':' · усиленный текст отличается'):'');
-    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact,amplified:{...result.amplified,exact:expected?normalize(result.amplified.text)===normalize(expected):null}});
+    $(key+'-text').textContent='Целиком: '+(result.text||'∅')+'\nПо паузам: '+(result.segmented.text||'∅');
+    $(key+'-meta').textContent='Целиком '+result.decodeMs+' мс · по паузам '+result.segmented.decodeMs+' мс ('+result.segmented.parts.length+' фрагм.) · загрузка '+(result.loadMs/1000).toFixed(1)+' с · '+(result.cacheHit?'из кэша':result.cacheSaved?'кэш сохранён':'без кэша')+(exact===null?'':exact?' · текст совпал':' · текст отличается')+'\n'+result.segmented.parts.map((p,i)=>(i+1)+'. '+p.start.toFixed(2)+'–'+p.end.toFixed(2)+' с: '+p.text+' ('+p.decodeMs+' мс)').join('\n');
+    report.push({engine:model.label,modelRevision:model.revision,expected,text:result.text,loadMs:result.loadMs,decodeMs:result.decodeMs,exact,cacheHit:result.cacheHit,cacheSaved:result.cacheSaved,segmented:{...result.segmented,exact:expected?normalize(result.segmented.text)===normalize(expected):null}});
    }catch(e){if(id!==epoch)break;$(key+'-text').textContent='Ошибка';$(key+'-meta').textContent=e.message;report.push({engine:model.label,error:e.message});}
   }
   if(id===epoch)status('Сравнение закончено. Проверь текст, а не только скорость.');
