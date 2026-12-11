@@ -1,0 +1,26 @@
+name: Verify published ASR Lab V6
+on:
+  push:
+    branches: [verify/asr-lab-v6-live]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify live V6 assets without redeployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          origin=https://trommelschlager-ai.github.io/panda-street-hsk2-test/asr-lab
+          test "$(curl -fsSL --retry 3 --max-time 30 "$origin/version.txt?verify=$GITHUB_RUN_ID")" = asr-lab-v6
+          for file in index.html lab.js worker.js; do
+            curl -fsSL --retry 3 --max-time 30 "$origin/$file?verify=$GITHUB_RUN_ID" -o "/tmp/live-$file"
+            cmp "asr-lab/$file" "/tmp/live-$file"
+            echo "$file matches V6 exactly"
+          done
+          echo "Published V6 assets confirmed."
