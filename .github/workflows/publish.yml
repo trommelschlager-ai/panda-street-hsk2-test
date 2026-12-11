@@ -54,7 +54,7 @@ jobs:
           published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/published-revision.txt" || true)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           call_published=$(curl --retry 4 --retry-delay 2 --retry-connrefused -fsS --max-time 10 "$TEST_ORIGIN/call-preview/published-revision.txt" || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v5" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$sha" && "$call_published" == "$CALL_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v34.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/sherpa-revision.txt" || true)" == "$SHERPA_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/pitch-revision.txt" || true)" == "$PITCH_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v35.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/readiness-revision.txt" || true)" == "$READINESS_REVISION" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/panda-tone-hsk1-v36.html" -o /dev/null && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/course-revision.txt" || true)" == "$COURSE_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/quiet-revision.txt" || true)" == "$QUIET_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-preview/character-revision.txt" || true)" == "$CHARACTER_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/revision.txt" || true)" == "$CALL_TEST_591_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/call-test-v591/chrome-revision.txt" || true)" == "$CALL_TEST_592_REVISION" ]] && [[ "$(curl -fsS --max-time 10 "$TEST_ORIGIN/asr-lab/version.txt" || true)" == "asr-lab-v6" ]] && curl -fsS --max-time 10 "$TEST_ORIGIN/lesson1-${sha:0:12}.html" -o /dev/null; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -716,7 +716,7 @@ jobs:
           (root/'models.json').write_text(json.dumps(models,ensure_ascii=False,indent=2))
           PY
           curl -fsSL --retry 3 https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.12.9/LICENSE -o site/asr-lab/sherpa-onnx-LICENSE.txt
-          printf '%s\n' asr-lab-v5 > site/asr-lab/version.txt
+          printf '%s\n' asr-lab-v6 > site/asr-lab/version.txt
           node --check site/asr-lab/lab.js
           node --check site/asr-lab/worker.js
           node <<'JS'
@@ -775,11 +775,20 @@ jobs:
               report=run('both')
               assert len(report)==2 and all('error' not in row and row.get('text') and row.get('segmented',{}).get('text') and row['segmented']['parts'] for row in report),report
               assert all(row.get('cacheSaved') for row in report),report
-              # Reload and disallow external model transfers: recognition must work from cache.
+              assert all(row.get('whole') is None and not row.get('warmHit') for row in report),report
+              # A second turn with the same engine must reuse its recognizer.
               page.context.route('https://huggingface.co/**',lambda route:route.abort())
+              warm=run('para')
+              assert len(warm)==1 and warm[0].get('warmHit') and warm[0]['loadMs']==0 and warm[0]['text']==report[1]['text'],warm
+              # Explicit unload and reload must read the verified disk cache.
+              page.locator('#release').click()
               page.reload(wait_until='domcontentloaded')
               cached=run('para')
-              assert len(cached)==1 and cached[0].get('cacheHit') and cached[0].get('text')==report[1]['text'],cached
+              assert len(cached)==1 and cached[0].get('cacheHit') and not cached[0].get('warmHit') and cached[0]['text']==warm[0]['text'],cached
+              # Slow full-recording recognition is available, but only on request.
+              page.locator('#whole').check()
+              full=run('para')
+              assert len(full)==1 and full[0].get('warmHit') and full[0].get('whole',{}).get('text'),full
               browser.close()
           PY
       - uses: actions/upload-pages-artifact@v3
@@ -821,7 +830,7 @@ jobs:
           curl --retry 4 --retry-delay 2 -fsS "$TEST_ORIGIN/call-test-v591/family-chrome-v592.html" -o /tmp/family-chrome-v592.html
           grep -Fq 'lesson=6&from=hsk1-course&tone=0&rev=592' /tmp/family-chrome-v592.html
           grep -Fq 'panda-hsk2-preview-core-chrome-v592.mjs' /tmp/family-chrome-v592.html
-          test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/version.txt?run=$GITHUB_RUN_ID")" = "asr-lab-v5"
+          test "$(curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/version.txt?run=$GITHUB_RUN_ID")" = "asr-lab-v6"
           curl -fsSL --retry 4 "$TEST_ORIGIN/asr-lab/models.json?run=$GITHUB_RUN_ID" | jq -e '.sense.revision and .para.revision'
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-incoming.webp" -o locked-incoming.webp
           curl --retry 4 --retry-delay 2 --retry-connrefused -fsS "$TEST_ORIGIN/call-preview/assets/panda-ai-call-art-20261204/locked-active.webp" -o locked-active.webp
