@@ -654,13 +654,18 @@ jobs:
           node --check "$root/assets/panda-hsk2-preview-core-chrome-v592.mjs"
           node --check "$root/assets/panda-ai-call-pilot-chrome-v592.mjs"
           test "$(du -sb site | cut -f1)" -lt 1000000000
+      - uses: actions/checkout@v4
+        if: steps.revision.outputs.changed == 'true'
+        with:
+          path: lab-source
+          persist-credentials: false
       - name: Package local-only Panda ASR Lab
         if: steps.revision.outputs.changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p site/asr-lab
-          cp asr-lab/index.html asr-lab/lab.js asr-lab/worker.js site/asr-lab/
+          cp lab-source/asr-lab/index.html lab-source/asr-lab/lab.js lab-source/asr-lab/worker.js site/asr-lab/
           python3 - <<'PY'
           import json, re, subprocess
           from pathlib import Path
