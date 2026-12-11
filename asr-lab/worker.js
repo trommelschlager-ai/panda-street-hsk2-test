@@ -4,6 +4,46 @@
 var Module;
 let recognizer=null,loading=false;
 function fail(e){self.postMessage({type:'error',message:String(e?.message||e)});}
+
+// Retry incomplete transfers from the last received byte. A server returning
+// 200 instead of 206 is allowed, but must restart at byte zero.
+async function downloadInto(url,target,start,length,label,emit,request=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms))){
+ if(!length)return;
+ let pos=0,attempt=0;
+ while(pos<length){
+  let reader,controller=new AbortController(),timer;
+  const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),30000);};
+  try{
+   arm();
+   const opts={credentials:'omit',signal:controller.signal};
+   if(pos)opts.headers={Range:'bytes='+pos+'-'};
+   const response=await request(url,opts);
+   if(!response.ok)throw Error('HTTP '+response.status);
+   if(response.status===200&&pos)pos=0;
+   else if(response.status===206){
+    const range=response.headers.get('Content-Range');
+    if(range){const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(range);if(!match||Number(match[1])!==pos||Number(match[3])!==length)throw Error('Некорректный диапазон');}
+    else if(Number(response.headers.get('Content-Length'))!==length-pos)throw Error('Нельзя проверить диапазон загрузки');
+   }else if(response.status!==200)throw Error('HTTP '+response.status);
+   reader=response.body.getReader();
+   let last=-1;
+   while(true){
+    arm();const {done,value}=await reader.read();if(done)break;
+    if(pos+value.length>length)throw Error('Размер модели не совпал');
+    target.set(value,start+pos);pos+=value.length;
+    const percent=Math.floor(100*pos/length);
+    if(percent!==last){emit(label+' '+percent+'%');last=percent;}
+   }
+   if(pos!==length)throw Error('Неполная загрузка');
+   return;
+  }catch(e){
+   if(++attempt>5)throw Error(label+': загрузка прервалась ('+Math.floor(100*pos/length)+'%). '+String(e.message||e));
+   emit(label+' '+Math.floor(100*pos/length)+'% · повтор '+attempt+'/5');
+   await sleep(Math.min(8000,1000*2**(attempt-1)));
+  }finally{clearTimeout(timer);controller.abort();try{await reader?.cancel();}catch{}}
+ }
+}
+
 self.onmessage=async({data})=>{
  try{
   if(data.type==='init'){
@@ -15,14 +55,7 @@ self.onmessage=async({data})=>{
    // Reassemble the verified official Emscripten package in memory.
    // The large ONNX file is fetched from its pinned public model repository.
    const packageBytes=new Uint8Array(m.packageBytes);
-   const fetchInto=async(url,start,length,label)=>{
-    if(length===0)return;
-    const response=await fetch(url,{credentials:'omit'});
-    if(!response.ok)throw Error(label+' HTTP '+response.status);
-    let pos=0;const reader=response.body.getReader();
-    while(true){const {done,value}=await reader.read();if(done)break;if(pos+value.length>length)throw Error(label+' size mismatch');packageBytes.set(value,start+pos);pos+=value.length;emit(label+' '+Math.floor(100*pos/length)+'%');}
-    if(pos!==length)throw Error(label+' incomplete');
-   };
+   const fetchInto=(url,start,length,label)=>downloadInto(url,packageBytes,start,length,label,emit);
    await fetchInto(new URL('prefix.bin',root).href,0,m.start,'Данные');
    await fetchInto(m.remote,m.start,m.end-m.start,'Модель');
    await fetchInto(new URL('suffix.bin',root).href,m.end,m.packageBytes-m.end,'Данные');
