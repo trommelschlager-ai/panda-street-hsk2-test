@@ -1,11 +1,11 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let recorder=null,stream=null,recordTimer=0,clip=null,pcm=null,objectUrl=null,busy=false,epoch=0,worker=null,abortRun=null,report=[];
-function buttons(){const recording=!!recorder;$('record').disabled=recording||busy;$('stop').disabled=!recording;$('file').disabled=recording||busy;$('run').disabled=recording||busy||!pcm;$('cancel').disabled=!busy;$('copy').disabled=!report.length||busy;$('phrase').disabled=busy;}
+function buttons(){const recording=!!recorder;$('record').disabled=recording||busy;$('stop').disabled=!recording;$('file').disabled=recording||busy;$('run').disabled=recording||busy||!pcm;$('cancel').disabled=!busy;$('copy').disabled=!report.length||busy;$('save').disabled=!clip;$('engines').disabled=busy;$('phrase').disabled=busy;}
 function status(s){$('status').textContent=s;}
 $('phrase').onchange=()=>{$('target').textContent=$('phrase').value||'Свободная речь';};
 async function accept(blob){
- const id=++epoch;pcm=null;report=[];buttons();status('Декодирую запись…');let ctx;
+ const id=++epoch;pcm=null;clip=null;report=[];buttons();status('Декодирую запись…');let ctx;
  try{
   if(blob.size>30*1024*1024)throw Error('Файл больше 30 МБ');
   ctx=new (window.AudioContext||window.webkitAudioContext)();
@@ -43,8 +43,8 @@ async function decode(key,model,samples,id){
  return new Promise((resolve,reject)=>{
   let done=false,deadline=0;const started=performance.now();
   const finish=(err,value)=>{if(done)return;done=true;clearTimeout(deadline);worker?.terminate();worker=null;abortRun=null;err?reject(err):resolve(value);};
-  const w=new Worker('worker.js');worker=w;abortRun=()=>finish(Error('Отменено'));
-  deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),300000);
+  const w=new Worker('worker.js?v=3');worker=w;abortRun=()=>finish(Error('Отменено'));
+  deadline=setTimeout(()=>finish(Error('Превышено время загрузки/обработки')),600000);
   w.onerror=e=>finish(Error(e.message||'Ошибка worker'));
   w.onmessage=e=>{
    if(id!==epoch){finish(Error('Отменено'));return;}
@@ -62,7 +62,7 @@ $('run').onclick=async()=>{
  const id=++epoch,expected=$('phrase').value,samples=pcm;busy=true;report=[];buttons();$('report').hidden=true;
  try{
   const res=await fetch('models.json',{cache:'no-store'});if(!res.ok)throw Error('Конфигурация моделей не опубликована');const models=await res.json();
-  for(const key of ['sense','para']){
+  for(const key of ($('engines').value==='both'?['sense','para']:[$('engines').value])){
    if(id!==epoch)break;
    const model=models[key];$(key+'-text').textContent='…';$(key+'-meta').textContent='Загрузка модели';
    try{
@@ -78,6 +78,7 @@ $('run').onclick=async()=>{
  finally{if(id===epoch){busy=false;buttons();$('report').textContent=JSON.stringify(report,null,2);}}
 };
 $('cancel').onclick=()=>{epoch++;abortRun?.();worker?.terminate();worker=null;busy=false;buttons();status('Отменено');};
+$('save').onclick=()=>{if(!clip)return;const a=document.createElement('a');a.href=objectUrl;a.download='panda-recording.'+(clip.type.includes('mp4')?'m4a':clip.type.includes('webm')?'webm':clip.type.includes('wav')?'wav':'audio');a.click();};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(report,null,2));status('Результаты скопированы');}catch{$('report').hidden=false;}};
 window.addEventListener('pagehide',()=>{epoch++;worker?.terminate();stream?.getTracks().forEach(t=>t.stop());clearTimeout(recordTimer);if(objectUrl)URL.revokeObjectURL(objectUrl);});
 buttons();
