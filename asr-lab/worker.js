@@ -44,6 +44,44 @@ async function downloadInto(url,target,start,length,label,emit,request=fetch,sle
  }
 }
 
+
+const CACHE_NAME='panda-asr-lab-models-v5';
+const CHUNK_SIZE=4*1024*1024;
+const hashBytes=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
+function modelCacheKey(m,part){return new URL('model-cache/'+m.key+'/'+m.packageHash+'/'+part,self.location.href).href;}
+async function clearPackage(cache,m){
+ const prefix=modelCacheKey(m,'');
+ for(const key of await cache.keys())if(key.url.startsWith(prefix))await cache.delete(key);
+}
+async function restorePackage(cache,m,target,emit){
+ if(!cache||!await cache.match(modelCacheKey(m,'complete')))return false;
+ try{
+  for(let offset=0;offset<target.length;offset+=CHUNK_SIZE){
+   const response=await cache.match(modelCacheKey(m,String(offset)));
+   if(!response)throw Error('missing chunk');
+   const chunk=new Uint8Array(await response.arrayBuffer());
+   if(chunk.length!==Math.min(CHUNK_SIZE,target.length-offset))throw Error('invalid chunk length');
+   target.set(chunk,offset);
+  }
+  if(await hashBytes(target)!==m.packageHash)throw Error('cache checksum');
+  emit('Модель восстановлена из кэша');
+  return true;
+ }catch{await clearPackage(cache,m).catch(()=>{});return false;}
+}
+async function savePackage(cache,m,target,emit){
+ if(!cache)return false;
+ try{
+  await clearPackage(cache,m);
+  for(let offset=0;offset<target.length;offset+=CHUNK_SIZE){
+   const chunk=target.slice(offset,Math.min(target.length,offset+CHUNK_SIZE));
+   await cache.put(modelCacheKey(m,String(offset)),new Response(chunk));
+  }
+  await cache.put(modelCacheKey(m,'complete'),new Response('verified'));
+  emit('Модель сохранена в кэше');
+  return true;
+ }catch{await clearPackage(cache,m).catch(()=>{});emit('Кэш недоступен; распознавание продолжится');return false;}
+}
+
 self.onmessage=async({data})=>{
  try{
   if(data.type==='init'){
@@ -56,11 +94,17 @@ self.onmessage=async({data})=>{
    // The large ONNX file is fetched from its pinned public model repository.
    const packageBytes=new Uint8Array(m.packageBytes);
    const fetchInto=(url,start,length,label)=>downloadInto(url,packageBytes,start,length,label,emit);
-   await fetchInto(new URL('prefix.bin',root).href,0,m.start,'Данные');
-   await fetchInto(m.remote,m.start,m.end-m.start,'Модель');
-   await fetchInto(new URL('suffix.bin',root).href,m.end,m.packageBytes-m.end,'Данные');
-   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',packageBytes)),x=>x.toString(16).padStart(2,'0')).join('');
-   if(digest!==m.packageHash)throw Error('Контрольная сумма модели не совпала');
+   let cache=null;try{if(self.caches)cache=await self.caches.open(CACHE_NAME);}catch{}
+   const cacheHit=await restorePackage(cache,m,packageBytes,emit).catch(()=>false);
+   let cacheSaved=cacheHit;
+   if(!cacheHit){
+    await fetchInto(new URL('prefix.bin',root).href,0,m.start,'Данные');
+    await fetchInto(m.remote,m.start,m.end-m.start,'Модель');
+    await fetchInto(new URL('suffix.bin',root).href,m.end,m.packageBytes-m.end,'Данные');
+    if(await hashBytes(packageBytes)!==m.packageHash)throw Error('Контрольная сумма модели не совпала');
+    // Cache only model bytes, never any microphone or imported audio.
+    cacheSaved=await savePackage(cache,m,packageBytes,emit);
+   }
    emit('Инициализация');
    let preloaded=packageBytes.buffer;
    Module={
@@ -75,7 +119,7 @@ self.onmessage=async({data})=>{
       else config.modelConfig.paraformer={model:'./paraformer.onnx'};
       recognizer=new OfflineRecognizer(config,Module);
       if(!recognizer.handle)throw Error('Recognizer initialization failed');
-      self.postMessage({type:'ready'});
+      self.postMessage({type:'ready',cacheHit,cacheSaved});
      }catch(e){fail(e);}
     }
    };
