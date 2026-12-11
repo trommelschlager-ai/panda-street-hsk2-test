@@ -25,7 +25,7 @@ env:
   CHARACTER_REVISION: 96a6501d2a871baea445f6330dff7634e0346a6e
   CALL_TEST_591_REVISION: e4a7a9f2a34b145be9ac937ce50696c8b355bc93
   CALL_TEST_592_REVISION: a0c57aa13b288d41f7d2296f024245e9be108298
-  PARA_CALL_REVISION: 82609fde37434c67143466e854b31e7e1875608b
+  PARA_CALL_REVISION: b9b446e974afe499139ee51abc9c6703cfee6299
 
 jobs:
   package:
@@ -674,7 +674,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48752855150")
+          run=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/trommelschlager-ai/chinese-coach-pwa/actions/runs/48754617422")
           test "$(jq -r .head_sha <<< "$run")" = "$PARA_CALL_REVISION"
           test "$(jq -r .conclusion <<< "$run")" = success
           test "$(git -C para-call-source rev-parse HEAD)" = "$PARA_CALL_REVISION"
@@ -690,6 +690,7 @@ jobs:
           (root/'assets/panda-hsk2-preview-core-para-v6.mjs').write_text(''.join(lines))
           (root/'assets/panda-ai-call-pilot-para-v6.mjs').write_bytes((source/'assets/panda-ai-call-pilot-v1.mjs').read_bytes())
           (root/'assets/panda-call-paraformer-preview-v1.mjs').write_bytes((source/'assets/panda-call-paraformer-preview-v1.mjs').read_bytes())
+          (root/'assets/panda-call-tone-display-memory-v1.mjs').write_bytes((source/'assets/panda-call-tone-display-memory-v1.mjs').read_bytes())
           html=(source/'panda-voice-pilot.html').read_text()
           assert html.count('src="./assets/panda-hsk2-preview-core-v1.mjs?')==1
           assert html.count('src="./assets/panda-ai-call-pilot-v1.mjs?')==1
@@ -909,6 +910,13 @@ jobs:
               tone=page.evaluate("window.PandaApprovedBridge337.callPilot.tone()")
               print('Integrated learner tone',json.dumps({'status':tone['status'],'phrase':tone.get('phrase'),'pitch':len(tone.get('pitch',[])),'bluePaths':page.locator('path.pgc-tone-compare-voice').count(),'captureCount':page.evaluate('window.__qaCaptures')},ensure_ascii=False))
               assert page.evaluate('window.__qaCaptures')==1
+              # The previous measured blue paths must survive the next microphone activation.
+              page.locator('.pgc-speak:enabled').wait_for(timeout=30000)
+              page.locator('.pgc-speak').click()
+              page.wait_for_function("window.__qaCaptures===2 && window.PandaApprovedBridge337.snapshot().active",timeout=15000)
+              assert page.locator('path.pgc-tone-compare-voice').count()>0, 'Previous learner contour disappeared when microphone started'
+              assert 'Последний ответ' in page.locator('.pgc-tone-summary').inner_text()
+              print('Previous learner curves retained during next recording.')
               browser.close()
           PY
       - uses: actions/upload-pages-artifact@v3
